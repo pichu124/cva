@@ -195,10 +195,10 @@ test('nhiều tin dồn lại trong hàng đợi được gộp thành một th�
   assert.match(nhan('ph')[0].noiDung, /Tin A[\s\S]*Tin C/);
 });
 
-test('phiên đăng nhập hết thì máy chỉ nhận một lời nhắc chung, không nhận nội dung', async () => {
+test('phiên đăng nhập mất (đổi / cấp lại mật khẩu) thì máy chỉ nhận một lời nhắc chung, không nhận nội dung', async () => {
   const hs2 = await dangNhap('hocsinh');
   await batThongBao(hs2, 'hs-may2');
-  db.run("UPDATE sessions SET created_at = 0 WHERE user_id = (SELECT id FROM users WHERE username = 'hocsinh')");
+  db.run("DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = 'hocsinh')");
   await gv.post('/api/bangtin', { tieu_de: 'Lịch nghỉ Tết', noi_dung: 'Chi tiết' });
   await gv.post('/api/bangtin', { tieu_de: 'Thu quỹ lớp', noi_dung: 'Chi tiết' });
   await doi();

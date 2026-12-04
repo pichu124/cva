@@ -100,6 +100,7 @@ Quên mật khẩu GVCN: `npm run tao-gvcn -- <tên đăng nhập>` in ra mật 
 | `DATA_DIR` | `./data` | Thư mục chứa `lop.db` — **nên để ngoài thư mục mã** |
 | `FORCE_HTTPS` | — | `1` để tự chuyển sang https |
 | `TRUST_PROXY` | `loopback` | Tin địa chỉ IP do proxy **cùng máy** (Caddy / nginx) báo. Proxy ở máy / container khác: `1`. Không có proxy: `0` |
+| `SESSION_DAYS` | — (không hết hạn) | Đặt số ngày (ví dụ `30`) nếu muốn bắt đăng nhập lại khi chừng ấy ngày không mở app. Mặc định đăng nhập một lần là dùng và nhận thông báo mãi |
 | `BACKUP_DIR` | `./backups` | Nơi `npm run backup` lưu bản sao (giữ 30 bản) |
 | `PUBLIC_URL` | — | Địa chỉ web của app, ví dụ `https://10anh1.example.edu.vn` — khai với dịch vụ đẩy làm địa chỉ liên hệ |
 | `VAPID_SUBJECT` | — | Thay cho `PUBLIC_URL` nếu muốn khai email: `mailto:co@example.com` |

@@ -383,3 +383,12 @@ test('nhận xét cả lớp trên một trang; phụ huynh chỉ thấy của c
   assert.equal((await ph.get('/api/ketqua/nhanxet-lop?hk=2')).status, 403);
   assert.equal((await ph.get(`/api/ketqua/hocsinh/${ban}`)).status, 403);
 });
+
+test('phiên đăng nhập không hết hạn dù lâu không mở app (mặc định)', async () => {
+  const ph = await dangNhap('phuhuynh2');
+  const db = require('../lib/db.js');
+  db.run("UPDATE sessions SET created_at = 1 WHERE user_id = ?", [ph.me.id]); // như thể đăng nhập từ năm 1970
+  assert.equal((await ph.get('/api/auth/me')).status, 200);
+  const r = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'phuhuynh2', mat_khau: 'Demo1234' }) });
+  assert.match(r.headers.get('set-cookie'), /Max-Age=34560000/);
+});
