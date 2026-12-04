@@ -34,7 +34,7 @@ không xin được chứng chỉ HTTPS.
 
 ## Bước 1. Kiểm tra nền có sẵn
 
-Đăng nhập SSH như mọi lần (người dùng `ubuntu`), rồi:
+Đăng nhập SSH như mọi lần bằng người dùng quản trị của máy (ví dụ `ssh casa@103.195.238.114`), rồi:
 
 ```bash
 node -v                                                        # phải ra v22.x
@@ -170,10 +170,10 @@ xong thì điện thoại của phụ huynh vẫn nhận tin, không phải bậ
 Thỉnh thoảng nên chép một bản về máy tính, phòng trường hợp mất cả VPS. Trên VPS:
 
 ```bash
-F=$(sudo sh -c 'ls -1 /var/lib/cva/backups/lop-*.db | tail -1') && sudo cp "$F" /tmp/lop-moi-nhat.db && sudo chown ubuntu /tmp/lop-moi-nhat.db
+F=$(sudo sh -c 'ls -1 /var/lib/cva/backups/lop-*.db | tail -1') && sudo cp "$F" /tmp/lop-moi-nhat.db && sudo chown "$USER" /tmp/lop-moi-nhat.db
 ```
 
-Rồi trên máy tính (PowerShell): `scp -i $key ubuntu@<IP>:/tmp/lop-moi-nhat.db .`
+Rồi trên máy tính (PowerShell): `scp casa@103.195.238.114:/tmp/lop-moi-nhat.db .` (thay người dùng / IP nếu khác)
 Chép xong thì xóa tệp đó trên VPS: `rm /tmp/lop-moi-nhat.db`.
 
 ## Bước 7. Bắt đầu dùng
