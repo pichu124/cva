@@ -112,9 +112,10 @@ App.views.quanly = {
     const nhom = ['gvcn', 'bcs', 'phuhuynh', 'hocsinh'];
     el.innerHTML = `
       <div class="card"><div class="card-title">Cấp tài khoản</div>
-        <p class="small muted" style="margin-bottom:10px">Mỗi tài khoản nhận một mật khẩu tạm; lần đầu đăng nhập sẽ phải tự đổi mật khẩu. Hãy in hoặc chụp lại danh sách ngay sau khi tạo — mật khẩu tạm chỉ hiện một lần.</p>
+        <p class="small muted" style="margin-bottom:10px">Mỗi gia đình có thể có hai tài khoản (bố và mẹ), mỗi tài khoản nhận một mật khẩu tạm; lần đầu đăng nhập sẽ phải tự đổi mật khẩu. Hãy in hoặc chụp lại danh sách ngay sau khi tạo — mật khẩu tạm chỉ hiện một lần.</p>
         <div class="row wrap">
           <button class="btn primary" data-hl="phuhuynh">${UI.icon('users', 16)} Tạo cho mọi phụ huynh chưa có</button>
+          <button class="btn" data-thu-hai>${UI.icon('users', 16)} Tạo tài khoản thứ hai cho mỗi gia đình</button>
           <button class="btn" data-hl="hocsinh">${UI.icon('user', 16)} Tạo cho mọi học sinh chưa có</button>
           <button class="btn" data-mot>${UI.icon('plus', 16)} Tạo một tài khoản</button>
         </div></div>
@@ -145,6 +146,18 @@ App.views.quanly = {
         this.taikhoan(el);
       } catch (e) { UI.loi(e); }
     });
+
+    el.querySelector('[data-thu-hai]').onclick = async () => {
+      if (!await UI.confirm('Tạo thêm một tài khoản phụ huynh cho mỗi gia đình đang có đúng một tài khoản (để bố và mẹ mỗi người một tài khoản)? Anh chị em cùng lớp dùng chung một tài khoản thứ hai.', { ok: 'Tạo' })) return;
+      try {
+        const r = await API.post('/api/taikhoan/thu-hai');
+        const nhac = r.chua_co_tai_khoan_nao ? ` ${r.chua_co_tai_khoan_nao} em chưa có tài khoản phụ huynh nào — bấm “Tạo cho mọi phụ huynh chưa có” trước.` : '';
+        if (!r.tai_khoan.length) return UI.toast(`Không có gia đình nào cần tạo thêm.${nhac}`);
+        hienMatKhau(`Đã tạo ${r.tai_khoan.length} tài khoản phụ huynh thứ hai`, r.tai_khoan.map(t => ({ ten: `${t.stt ? t.stt + '. ' : ''}${t.hoc_sinh} (tài khoản 2)`, username: t.username, mk: t.mat_khau_tam })));
+        if (nhac) UI.toast(nhac.trim());
+        this.taikhoan(el);
+      } catch (e) { UI.loi(e); }
+    };
 
     el.querySelector('[data-mot]').onclick = () => UI.formModal({
       title: 'Tạo tài khoản',

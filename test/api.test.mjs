@@ -214,3 +214,33 @@ test('trang Hôm nay trả đủ các mục', async () => {
   for (const k of ['bang_tin', 'tuyen_duong', 'phe_binh', 'bai_tap', 'han_nop_sap_toi', 'lich_thi_sap_toi', 'tom_tat_con']) assert.ok(Array.isArray(d[k]), k);
   assert.equal((await ph.get('/api/homnay?ngay=2026-13-40')).status, 400);
 });
+
+test('tài khoản phụ huynh thứ hai: mỗi gia đình một tài khoản, anh chị em dùng chung, không tạo trùng', async () => {
+  const gv = await dangNhap('cochunhiem');
+  await gv.post('/api/hocsinh', { danh_sach: 'Vương Gia An\nVương Gia Bảo\nTạ Thu Cúc\nLâm Đức Duy' });
+  const ds = (await gv.get('/api/hocsinh')).data;
+  const id = (ten) => ds.find(h => h.ho_ten === ten).id;
+  // Hai anh em An – Bảo dùng chung một tài khoản phụ huynh; Cúc có một tài khoản; Duy chưa có
+  assert.equal((await gv.post('/api/taikhoan', { ho_ten: 'Mẹ An Bảo', vai_tro: 'phuhuynh', hoc_sinh: [id('Vương Gia An'), id('Vương Gia Bảo')] })).status, 200);
+  assert.equal((await gv.post('/api/taikhoan', { ho_ten: 'Bố Cúc', vai_tro: 'phuhuynh', hoc_sinh: [id('Tạ Thu Cúc')] })).status, 200);
+
+  const r = await gv.post('/api/taikhoan/thu-hai');
+  assert.equal(r.status, 200);
+  const anBao = r.data.tai_khoan.filter(t => /Vương Gia/.test(t.hoc_sinh));
+  assert.equal(anBao.length, 1, 'hai anh em chỉ có một tài khoản thứ hai');
+  assert.match(anBao[0].hoc_sinh, /Vương Gia An, Vương Gia Bảo/);
+  assert.equal(r.data.tai_khoan.filter(t => /Tạ Thu Cúc/.test(t.hoc_sinh)).length, 1);
+  assert.equal(r.data.tai_khoan.filter(t => /Lâm Đức Duy/.test(t.hoc_sinh)).length, 0, 'em chưa có tài khoản nào thì không tạo');
+  assert.ok(r.data.chua_co_tai_khoan_nao >= 1);
+
+  // Tài khoản thứ hai gắn đúng cả hai em, đăng nhập được, buộc đổi mật khẩu
+  const tk2 = await dangNhap(anBao[0].username, anBao[0].mat_khau_tam);
+  assert.equal(tk2.me.phai_doi_mk, true);
+  assert.deepEqual(tk2.me.hoc_sinh.map(h => h.id).sort(), [id('Vương Gia An'), id('Vương Gia Bảo')].sort());
+
+  // Chạy lại: các gia đình đã đủ hai tài khoản thì không tạo thêm
+  const lai = await gv.post('/api/taikhoan/thu-hai');
+  assert.equal(lai.data.tai_khoan.filter(t => /Vương Gia|Tạ Thu Cúc/.test(t.hoc_sinh)).length, 0);
+  // Phụ huynh không gọi được
+  assert.equal((await (await dangNhap('phuhuynh')).post('/api/taikhoan/thu-hai')).status, 403);
+});

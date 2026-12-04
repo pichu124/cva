@@ -205,6 +205,38 @@ router.post('/taikhoan', chiGV, wrap(async (req, res) => {
   res.json({ id: r.lastInsertRowid, username, mat_khau_tam: mk });
 }));
 
+// Tài khoản phụ huynh thứ hai cho mỗi gia đình (bố và mẹ mỗi người một tài khoản).
+// "Gia đình" = một tài khoản phụ huynh đang có cùng các em gắn với nó (anh chị em cùng lớp dùng
+// chung một tài khoản thì chỉ tạo MỘT tài khoản thứ hai, gắn cả các em). Bỏ qua gia đình đã có từ
+// hai tài khoản trở lên, và em chưa có tài khoản phụ huynh nào (dùng nút tạo tài khoản thứ nhất).
+router.post('/taikhoan/thu-hai', chiGV, wrap(async (req, res) => {
+  const soTk = (hid) => db.get(`SELECT COUNT(*) AS n FROM lienket l JOIN users u ON u.id = l.user_id
+      WHERE l.hocsinh_id = ? AND u.vai_tro = 'phuhuynh'`, [hid]).n;
+  const giaDinh = db.all("SELECT id FROM users WHERE vai_tro = 'phuhuynh' ORDER BY id");
+  const ketQua = [];
+  const daXet = new Set();
+  for (const g of giaDinh) {
+    const con = db.all(`SELECT h.* FROM lienket l JOIN hocsinh h ON h.id = l.hocsinh_id
+        WHERE l.user_id = ? AND h.active = 1 ORDER BY h.stt, h.id`, [g.id]);
+    if (!con.length || con.some(h => daXet.has(h.id) || soTk(h.id) !== 1)) continue;
+    con.forEach(h => daXet.add(h.id));
+    const mk = matKhauTam();
+    const dau = con[0];
+    const username = tenDangNhapMoi(`ph2.${khongDau(dau.ten_goi).slice(0, 16)}${String(dau.stt || dau.id).padStart(2, '0')}`);
+    const tenCon = con.map(h => h.ho_ten).join(', ');
+    const hash = await password.hashAsync(mk);
+    db.tx(() => {
+      const r = db.run("INSERT INTO users (username, password_hash, ho_ten, vai_tro, phai_doi_mk) VALUES (?, ?, ?, 'phuhuynh', 1)",
+        [username, hash, `Phụ huynh thứ hai · ${tenCon}`]);
+      for (const h of con) db.run('INSERT INTO lienket (user_id, hocsinh_id) VALUES (?, ?)', [r.lastInsertRowid, h.id]);
+    });
+    ketQua.push({ stt: dau.stt, hoc_sinh: tenCon, username, mat_khau_tam: mk });
+  }
+  const chuaCo = db.all(`SELECT COUNT(*) AS n FROM hocsinh h WHERE h.active = 1 AND NOT EXISTS (
+      SELECT 1 FROM lienket l JOIN users u ON u.id = l.user_id WHERE l.hocsinh_id = h.id AND u.vai_tro = 'phuhuynh')`)[0].n;
+  res.json({ tai_khoan: ketQua, chua_co_tai_khoan_nao: chuaCo });
+}));
+
 // Tạo tài khoản phụ huynh (hoặc học sinh) cho mọi bạn chưa có
 router.post('/taikhoan/hang-loat', chiGV, wrap(async (req, res) => {
   const vaiTro = (req.body || {}).vai_tro === 'hocsinh' ? 'hocsinh' : 'phuhuynh';

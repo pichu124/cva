@@ -86,6 +86,8 @@ Mở http://localhost:3000. Tài khoản dùng thử, mật khẩu chung `Demo12
 4. *Quản lý lớp → Môn học*: thêm các môn và giáo viên bộ môn.
 5. *Quản lý lớp → Tài khoản*: **Tạo cho mọi phụ huynh chưa có** → In / sao chép danh sách
    tên đăng nhập + mật khẩu tạm gửi phụ huynh. Lần đầu đăng nhập phụ huynh phải tự đổi mật khẩu.
+   Muốn bố và mẹ mỗi người một tài khoản: bấm thêm **Tạo tài khoản thứ hai cho mỗi gia đình**
+   (anh chị em cùng lớp dùng chung tài khoản thì chỉ tạo một tài khoản thứ hai, gắn cả các em).
 6. Tạo tài khoản **Ban cán sự** cho bạn phụ trách và bạn kiểm duyệt.
 
 Quên mật khẩu GVCN: `npm run tao-gvcn -- <tên đăng nhập>` in ra mật khẩu tạm mới.
