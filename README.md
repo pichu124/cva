@@ -104,6 +104,8 @@ Quên mật khẩu GVCN: `npm run tao-gvcn -- <tên đăng nhập>` in ra mật 
 
 ### Triển khai
 
+Hướng dẫn từng bước cài lên VPS có sẵn Caddy, chạy chung máy với app khác: **[docs/CAI-DAT-VPS.md](docs/CAI-DAT-VPS.md)**.
+
 Máy chủ nhỏ nhất (VPS 1 GB RAM) là đủ cho một lớp. Có sẵn `Dockerfile`:
 
 ```bash

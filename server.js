@@ -25,6 +25,11 @@ app.use((req, res, next) => {
   next();
 });
 
+// Kiểm tra máy chủ còn sống (dùng sau khi cài / cập nhật): trả 200 khi đọc được cơ sở dữ liệu
+app.get('/healthz', (req, res) => {
+  try { db.get('SELECT 1 AS ok'); res.type('text').send('ok'); } catch (_) { res.status(503).type('text').send('db'); }
+});
+
 app.use('/api', express.json({ limit: '1mb' }));
 
 // Chống giả mạo yêu cầu từ trang khác (CSRF): mọi yêu cầu thay đổi dữ liệu phải là JSON.

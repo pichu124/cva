@@ -38,6 +38,12 @@ async function dangNhap(username, mk = 'Demo1234') {
   return { cookie, get: (u) => goi('GET', u), post: (u, b = {}) => goi('POST', u, b), put: (u, b = {}) => goi('PUT', u, b), del: (u) => goi('DELETE', u, {}), me: (await r.json()) };
 }
 
+test('/healthz trả 200 không cần đăng nhập', async () => {
+  const r = await fetch(base + '/healthz');
+  assert.equal(r.status, 200);
+  assert.equal(await r.text(), 'ok');
+});
+
 test('chưa đăng nhập thì không đọc được dữ liệu', async () => {
   for (const u of ['/api/homnay', '/api/bangtin', '/api/ghinhan', '/api/ketqua/hocsinh/1', '/api/lop']) {
     assert.equal((await fetch(base + u)).status, 401, u);
