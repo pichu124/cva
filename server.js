@@ -16,6 +16,8 @@ app.use((req, res, next) => {
   if (process.env.FORCE_HTTPS === '1' && !auth.isSecure(req) && req.path !== '/healthz') {
     return res.redirect(308, `https://${req.headers.host}${req.originalUrl}`);
   }
+  // Đã vào bằng https thì dặn trình duyệt lần sau luôn dùng https (180 ngày)
+  if (auth.isSecure(req)) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'same-origin');

@@ -47,6 +47,8 @@ test('/healthz trả 200 không cần đăng nhập', async () => {
   try {
     assert.equal((await fetch(base + '/healthz', { redirect: 'manual' })).status, 200);
     assert.equal((await fetch(base + '/', { redirect: 'manual' })).status, 308);
+    const qua = await fetch(base + '/healthz', { headers: { 'X-Forwarded-Proto': 'https' } });
+    assert.match(qua.headers.get('strict-transport-security') || '', /max-age=\d+/);
   } finally { delete process.env.FORCE_HTTPS; }
 });
 
