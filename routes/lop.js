@@ -1,0 +1,252 @@
+// Thông tin lớp, cài đặt, môn học, danh sách học sinh, tài khoản.
+const crypto = require('crypto');
+const express = require('express');
+const db = require('../lib/db');
+const auth = require('../lib/auth');
+const password = require('../lib/password');
+const { laGV, laBanBienTap, chiGV, HttpError } = require('../lib/quyen');
+const { lamSach, wrap } = require('../lib/kiemtra');
+
+const router = express.Router();
+
+const CAI_DAT_SUA_DUOC = {
+  ten_lop: { type: 'text', max: 100, label: 'tên lớp' },
+  truong: { type: 'text', max: 150, label: 'tên trường' },
+  khoa: { type: 'text', max: 50 },
+  nam_hoc: { type: 'text', max: 50 },
+  gvcn: { type: 'text', max: 100 },
+  phu_trach: { type: 'text', max: 100 },
+  kiem_duyet: { type: 'text', max: 100 },
+  loi_ngo: { type: 'longtext', max: 5000 },
+  hoc_ky_hien_tai: { type: 'enum', values: ['1', '2'] },
+  phe_binh_cong_khai: { type: 'enum', values: ['0', '1'] },
+  tuyen_duong_cong_khai: { type: 'enum', values: ['0', '1'] },
+  can_duyet: { type: 'enum', values: ['0', '1'] },
+};
+
+// Thông tin chung của lớp mà ai đăng nhập cũng cần
+router.get('/lop', (req, res) => {
+  const cd = db.caiDat();
+  const monhoc = db.all('SELECT id, ten, giao_vien, kieu, thu_tu FROM monhoc WHERE active = 1 ORDER BY thu_tu, id');
+  const out = { cai_dat: cd, mon_hoc: monhoc };
+  // Ban biên tập cần danh sách để chọn tên khi ghi tuyên dương / phê bình
+  if (laBanBienTap(req.user)) {
+    out.hoc_sinh = db.all('SELECT id, stt, ho_ten, ten_goi FROM hocsinh WHERE active = 1 ORDER BY stt, ho_ten');
+  }
+  res.json(out);
+});
+
+router.put('/lop/cai-dat', chiGV, (req, res) => {
+  const v = lamSach(req.body, CAI_DAT_SUA_DUOC, { partial: true });
+  db.tx(() => { for (const [k, val] of Object.entries(v)) db.datCaiDat(k, val); });
+  res.json({ cai_dat: db.caiDat() });
+});
+
+// ---------- Môn học ----------
+const MON = {
+  ten: { type: 'text', required: true, max: 60, label: 'tên môn' },
+  giao_vien: { type: 'text', max: 100 },
+  kieu: { type: 'enum', values: ['diem', 'nhanxet'] },
+  thu_tu: { type: 'int' },
+};
+router.get('/monhoc', (req, res) => {
+  res.json(db.all('SELECT * FROM monhoc WHERE active = 1 ORDER BY thu_tu, id'));
+});
+router.post('/monhoc', chiGV, (req, res) => {
+  const v = lamSach(req.body, MON);
+  const thuTu = v.thu_tu ?? (db.get('SELECT COALESCE(MAX(thu_tu),0)+1 AS n FROM monhoc').n);
+  const r = db.run('INSERT INTO monhoc (ten, giao_vien, kieu, thu_tu) VALUES (?, ?, ?, ?)', [v.ten, v.giao_vien, v.kieu || 'diem', thuTu]);
+  res.json(db.get('SELECT * FROM monhoc WHERE id = ?', [r.lastInsertRowid]));
+});
+router.put('/monhoc/:id', chiGV, (req, res) => {
+  const v = lamSach(req.body, MON, { partial: true });
+  const cu = db.get('SELECT * FROM monhoc WHERE id = ?', [req.params.id]);
+  if (!cu) throw new HttpError(404, 'Không tìm thấy môn học');
+  const m = { ...cu, ...v };
+  db.run('UPDATE monhoc SET ten = ?, giao_vien = ?, kieu = ?, thu_tu = ? WHERE id = ?', [m.ten, m.giao_vien, m.kieu, m.thu_tu, cu.id]);
+  res.json(db.get('SELECT * FROM monhoc WHERE id = ?', [cu.id]));
+});
+// Bỏ môn = ẩn đi, điểm và bài tập cũ vẫn giữ
+router.delete('/monhoc/:id', chiGV, (req, res) => {
+  db.run('UPDATE monhoc SET active = 0 WHERE id = ?', [req.params.id]);
+  res.json({ ok: true });
+});
+
+// ---------- Học sinh ----------
+router.get('/hocsinh', (req, res) => {
+  if (!laBanBienTap(req.user)) throw new HttpError(403, 'Không có quyền');
+  const ds = db.all(`
+    SELECT h.*,
+      (SELECT COUNT(*) FROM ghinhan_hs gh JOIN ghinhan g ON g.id = gh.ghinhan_id
+        WHERE gh.hocsinh_id = h.id AND g.loai = 'tuyen_duong' AND g.trang_thai = 'da_dang') AS so_tuyen_duong,
+      (SELECT COUNT(*) FROM ghinhan_hs gh JOIN ghinhan g ON g.id = gh.ghinhan_id
+        WHERE gh.hocsinh_id = h.id AND g.loai = 'phe_binh' AND g.trang_thai = 'da_dang') AS so_phe_binh
+    FROM hocsinh h WHERE h.active = 1 ORDER BY h.stt, h.ho_ten`);
+  if (laGV(req.user)) {
+    const tk = db.all(`SELECT l.hocsinh_id, u.id, u.username, u.ho_ten, u.vai_tro, u.active
+      FROM lienket l JOIN users u ON u.id = l.user_id ORDER BY u.vai_tro, u.id`);
+    for (const h of ds) h.tai_khoan = tk.filter(t => t.hocsinh_id === h.id);
+  }
+  res.json(ds);
+});
+
+// Tên gọi mặc định: tên (chữ cuối). Trùng tên thì thêm họ đệm cuối: "Hân" → "Lê Hân".
+function tenGoiTuHoTen(hoTen) {
+  const p = hoTen.trim().split(/\s+/);
+  return p[p.length - 1];
+}
+
+// Thêm nhiều học sinh một lúc: mỗi dòng một bạn, có thể kèm "Tên gọi" sau dấu "|"
+router.post('/hocsinh', chiGV, (req, res) => {
+  const dong = String((req.body || {}).danh_sach || '').split('\n').map(s => s.trim()).filter(Boolean);
+  if (!dong.length) throw new HttpError(400, 'Danh sách trống');
+  if (dong.length > 80) throw new HttpError(400, 'Tối đa 80 học sinh một lần');
+  const them = db.tx(() => {
+    let stt = db.get('SELECT COALESCE(MAX(stt),0) AS n FROM hocsinh WHERE active = 1').n;
+    const ids = [];
+    for (const d of dong) {
+      const [hoTenRaw, tenGoiRaw] = d.replace(/^\d+[.)]\s*/, '').split('|');
+      const hoTen = hoTenRaw.trim().slice(0, 100);
+      if (!hoTen) continue;
+      const tenGoi = (tenGoiRaw || '').trim().slice(0, 50) || tenGoiTuHoTen(hoTen);
+      ids.push(db.run('INSERT INTO hocsinh (stt, ho_ten, ten_goi) VALUES (?, ?, ?)', [++stt, hoTen, tenGoi]).lastInsertRowid);
+    }
+    // Tên gọi trùng nhau → thêm họ để phân biệt
+    const tatCa = db.all('SELECT id, ho_ten, ten_goi FROM hocsinh WHERE active = 1');
+    const dem = {};
+    for (const h of tatCa) dem[h.ten_goi] = (dem[h.ten_goi] || 0) + 1;
+    for (const h of tatCa) {
+      if (dem[h.ten_goi] > 1 && ids.includes(h.id) && h.ten_goi === tenGoiTuHoTen(h.ho_ten)) {
+        const ho = h.ho_ten.trim().split(/\s+/)[0];
+        db.run('UPDATE hocsinh SET ten_goi = ? WHERE id = ?', [`${ho} ${h.ten_goi}`, h.id]);
+      }
+    }
+    return ids.length;
+  });
+  res.json({ them });
+});
+
+router.put('/hocsinh/:id', chiGV, (req, res) => {
+  const v = lamSach(req.body, {
+    ho_ten: { type: 'text', max: 100, label: 'họ tên' },
+    ten_goi: { type: 'text', max: 50, label: 'tên gọi' },
+    stt: { type: 'int' },
+    ghi_chu: { type: 'text', max: 300 },
+  }, { partial: true });
+  const cu = db.get('SELECT * FROM hocsinh WHERE id = ?', [req.params.id]);
+  if (!cu) throw new HttpError(404, 'Không tìm thấy học sinh');
+  const h = { ...cu, ...v };
+  if (!h.ho_ten || !h.ten_goi) throw new HttpError(400, 'Họ tên và tên gọi không được để trống');
+  db.run('UPDATE hocsinh SET ho_ten = ?, ten_goi = ?, stt = ?, ghi_chu = ? WHERE id = ?', [h.ho_ten, h.ten_goi, h.stt, h.ghi_chu, cu.id]);
+  res.json(db.get('SELECT * FROM hocsinh WHERE id = ?', [cu.id]));
+});
+
+// Chuyển lớp / thôi học: ẩn khỏi danh sách, dữ liệu cũ giữ nguyên
+router.delete('/hocsinh/:id', chiGV, (req, res) => {
+  db.run('UPDATE hocsinh SET active = 0 WHERE id = ?', [req.params.id]);
+  res.json({ ok: true });
+});
+
+// ---------- Tài khoản ----------
+const BANG_CHU = 'abcdefghjkmnpqrstuvwxyz23456789';
+function matKhauTam() {
+  for (;;) {
+    let s = '';
+    for (let i = 0; i < 8; i++) s += BANG_CHU[crypto.randomInt(BANG_CHU.length)];
+    if (/[a-z]/.test(s) && /\d/.test(s)) return s;
+  }
+}
+function khongDau(s) {
+  return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+function tenDangNhapMoi(goc) {
+  let ten = goc;
+  let i = 2;
+  while (db.get('SELECT 1 FROM users WHERE username = ?', [ten])) ten = `${goc}${i++}`;
+  return ten;
+}
+
+router.get('/taikhoan', chiGV, (req, res) => {
+  const ds = db.all('SELECT id, username, ho_ten, vai_tro, kiem_duyet, active, phai_doi_mk, tao_luc FROM users ORDER BY vai_tro, ho_ten');
+  const lk = db.all('SELECT l.user_id, h.id, h.ten_goi FROM lienket l JOIN hocsinh h ON h.id = l.hocsinh_id');
+  for (const u of ds) u.hoc_sinh = lk.filter(x => x.user_id === u.id).map(x => ({ id: x.id, ten_goi: x.ten_goi }));
+  res.json(ds);
+});
+
+function datLienKet(userId, ids) {
+  db.run('DELETE FROM lienket WHERE user_id = ?', [userId]);
+  for (const hid of ids) {
+    if (db.get('SELECT 1 FROM hocsinh WHERE id = ?', [hid])) db.run('INSERT OR IGNORE INTO lienket (user_id, hocsinh_id) VALUES (?, ?)', [userId, hid]);
+  }
+}
+const idsHocSinh = (x) => (Array.isArray(x) ? x : []).map(Number).filter(Number.isInteger);
+
+router.post('/taikhoan', chiGV, wrap(async (req, res) => {
+  const v = lamSach(req.body, {
+    username: { type: 'text', max: 40 },
+    ho_ten: { type: 'text', required: true, max: 100, label: 'họ tên' },
+    vai_tro: { type: 'enum', required: true, values: ['gvcn', 'bcs', 'phuhuynh', 'hocsinh'], label: 'vai trò' },
+    kiem_duyet: { type: 'bool' },
+  });
+  let username = v.username;
+  if (username && !/^[a-zA-Z0-9._-]{3,40}$/.test(username)) throw new HttpError(400, 'Tên đăng nhập 3–40 ký tự, chỉ chữ không dấu, số, dấu . _ -');
+  if (!username) username = tenDangNhapMoi(khongDau(v.ho_ten).slice(0, 20) || 'tk');
+  if (db.get('SELECT 1 FROM users WHERE username = ?', [username])) throw new HttpError(400, 'Tên đăng nhập đã có người dùng');
+  const mk = matKhauTam();
+  const r = db.run('INSERT INTO users (username, password_hash, ho_ten, vai_tro, kiem_duyet, phai_doi_mk) VALUES (?, ?, ?, ?, ?, 1)',
+    [username, await password.hashAsync(mk), v.ho_ten, v.vai_tro, v.vai_tro === 'bcs' ? v.kiem_duyet : 0]);
+  datLienKet(r.lastInsertRowid, idsHocSinh(req.body.hoc_sinh));
+  res.json({ id: r.lastInsertRowid, username, mat_khau_tam: mk });
+}));
+
+// Tạo tài khoản phụ huynh (hoặc học sinh) cho mọi bạn chưa có
+router.post('/taikhoan/hang-loat', chiGV, wrap(async (req, res) => {
+  const vaiTro = (req.body || {}).vai_tro === 'hocsinh' ? 'hocsinh' : 'phuhuynh';
+  const chuaCo = db.all(`SELECT h.* FROM hocsinh h WHERE h.active = 1 AND NOT EXISTS (
+      SELECT 1 FROM lienket l JOIN users u ON u.id = l.user_id WHERE l.hocsinh_id = h.id AND u.vai_tro = ?)
+    ORDER BY h.stt`, [vaiTro]);
+  const ketQua = [];
+  for (const h of chuaCo) {
+    const mk = matKhauTam();
+    const goc = `${vaiTro === 'phuhuynh' ? 'ph' : 'hs'}.${khongDau(h.ten_goi).slice(0, 16)}${String(h.stt || h.id).padStart(2, '0')}`;
+    const username = tenDangNhapMoi(goc);
+    const hoTen = vaiTro === 'phuhuynh' ? `Phụ huynh ${h.ho_ten}` : h.ho_ten;
+    const hash = await password.hashAsync(mk);
+    db.tx(() => {
+      const r = db.run('INSERT INTO users (username, password_hash, ho_ten, vai_tro, phai_doi_mk) VALUES (?, ?, ?, ?, 1)', [username, hash, hoTen, vaiTro]);
+      db.run('INSERT INTO lienket (user_id, hocsinh_id) VALUES (?, ?)', [r.lastInsertRowid, h.id]);
+    });
+    ketQua.push({ stt: h.stt, hoc_sinh: h.ho_ten, username, mat_khau_tam: mk });
+  }
+  res.json({ vai_tro: vaiTro, tai_khoan: ketQua });
+}));
+
+router.put('/taikhoan/:id', chiGV, (req, res) => {
+  const u = db.get('SELECT * FROM users WHERE id = ?', [req.params.id]);
+  if (!u) throw new HttpError(404, 'Không tìm thấy tài khoản');
+  const v = lamSach(req.body, {
+    ho_ten: { type: 'text', max: 100 },
+    kiem_duyet: { type: 'bool' },
+    active: { type: 'bool' },
+  }, { partial: true });
+  if (u.id === req.user.id && v.active === 0) throw new HttpError(400, 'Không thể tự khóa tài khoản của mình');
+  const m = { ...u, ...v };
+  if (!m.ho_ten) throw new HttpError(400, 'Họ tên không được để trống');
+  db.run('UPDATE users SET ho_ten = ?, kiem_duyet = ?, active = ? WHERE id = ?', [m.ho_ten, m.vai_tro === 'bcs' ? m.kiem_duyet : 0, m.active, u.id]);
+  if (Array.isArray(req.body.hoc_sinh)) datLienKet(u.id, idsHocSinh(req.body.hoc_sinh));
+  if (!m.active) auth.destroyUserSessions(u.id);
+  res.json({ ok: true });
+});
+
+router.post('/taikhoan/:id/cap-lai-mat-khau', chiGV, wrap(async (req, res) => {
+  const u = db.get('SELECT * FROM users WHERE id = ?', [req.params.id]);
+  if (!u) throw new HttpError(404, 'Không tìm thấy tài khoản');
+  if (u.id === req.user.id) throw new HttpError(400, 'Đổi mật khẩu của chính mình ở mục Tài khoản');
+  const mk = matKhauTam();
+  db.run('UPDATE users SET password_hash = ?, phai_doi_mk = 1 WHERE id = ?', [await password.hashAsync(mk), u.id]);
+  auth.destroyUserSessions(u.id);
+  res.json({ username: u.username, mat_khau_tam: mk });
+}));
+
+module.exports = router;

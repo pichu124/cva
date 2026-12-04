@@ -1,0 +1,210 @@
+// Kiểm thử API: phân quyền, quyền riêng tư, luồng duyệt, tính điểm.
+// Chạy: npm test   (mỗi lần chạy dùng một cơ sở dữ liệu tạm, có sẵn dữ liệu mẫu)
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lop-test-'));
+process.env.DATA_DIR = dir;
+execFileSync(process.execPath, ['data/seed.js'], { env: { ...process.env, DATA_DIR: dir } });
+const app = require('../server.js');
+const { tinhTB } = require('../routes/ketqua.js');
+
+let server;
+let base;
+before(async () => {
+  await new Promise(r => { server = app.listen(0, '127.0.0.1', r); });
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => { server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+
+async function dangNhap(username, mk = 'Demo1234') {
+  const r = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, mat_khau: mk }) });
+  assert.equal(r.status, 200, `đăng nhập ${username}`);
+  const cookie = r.headers.get('set-cookie').split(';')[0];
+  const goi = async (method, url, body) => {
+    const res = await fetch(`${base}${url}`, {
+      method, headers: { cookie, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => null);
+    return { status: res.status, data };
+  };
+  return { cookie, get: (u) => goi('GET', u), post: (u, b = {}) => goi('POST', u, b), put: (u, b = {}) => goi('PUT', u, b), del: (u) => goi('DELETE', u, {}), me: (await r.json()) };
+}
+
+test('chưa đăng nhập thì không đọc được dữ liệu', async () => {
+  for (const u of ['/api/homnay', '/api/bangtin', '/api/ghinhan', '/api/ketqua/hocsinh/1', '/api/lop']) {
+    assert.equal((await fetch(base + u)).status, 401, u);
+  }
+});
+
+test('sai mật khẩu bị từ chối, đăng nhập đúng nhận cookie HttpOnly', async () => {
+  const r = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'phuhuynh', mat_khau: 'sai' }) });
+  assert.equal(r.status, 401);
+  const r2 = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'phuhuynh', mat_khau: 'Demo1234' }) });
+  assert.match(r2.headers.get('set-cookie'), /HttpOnly/);
+});
+
+test('yêu cầu thay đổi dữ liệu không phải JSON bị chặn (chống CSRF)', async () => {
+  const gv = await dangNhap('cochunhiem');
+  const r = await fetch(`${base}/api/bangtin`, { method: 'POST', headers: { cookie: gv.cookie, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'tieu_de=x' });
+  assert.equal(r.status, 415);
+});
+
+test('phụ huynh không đăng được tin, không xem được bài chờ duyệt', async () => {
+  const ph = await dangNhap('phuhuynh');
+  assert.equal((await ph.post('/api/bangtin', { tieu_de: 'x' })).status, 403);
+  assert.equal((await ph.post('/api/ghinhan', { loai: 'tuyen_duong', ly_do: 'x', hoc_sinh: [1] })).status, 403);
+  const ds = (await ph.get('/api/bangtin')).data;
+  assert.ok(ds.length > 0);
+  assert.ok(ds.every(b => b.trang_thai === 'da_dang'), 'không lộ bài chờ duyệt');
+  assert.equal((await ph.get('/api/duyet')).status, 403);
+  assert.equal((await ph.get('/api/hocsinh')).status, 403);
+});
+
+test('phê bình: phụ huynh chỉ thấy lượt có con mình, tên bạn khác bị ẩn', async () => {
+  const ph = await dangNhap('phuhuynh');
+  const con = ph.me.hoc_sinh[0].id;
+  const pb = (await ph.get('/api/ghinhan?loai=phe_binh')).data;
+  assert.ok(pb.length > 0);
+  for (const g of pb) {
+    assert.deepEqual(g.hoc_sinh.map(h => h.id), [con], 'chỉ còn tên con mình');
+  }
+  assert.ok(pb.some(g => g.so_ban_khac > 0), 'có báo số bạn khác bị ẩn');
+  // Tuyên dương mặc định công khai
+  const td = (await ph.get('/api/ghinhan?loai=tuyen_duong')).data;
+  assert.ok(td.some(g => !g.hoc_sinh.some(h => h.id === con)));
+  // Không lọc theo học sinh khác được
+  assert.equal((await ph.get(`/api/ghinhan?hocsinh=${con + 1}`)).status, 403);
+});
+
+test('GVCN bật "phê bình công khai" thì phụ huynh thấy đủ', async () => {
+  const gv = await dangNhap('cochunhiem');
+  const ph = await dangNhap('phuhuynh');
+  assert.equal((await gv.put('/api/lop/cai-dat', { phe_binh_cong_khai: '1' })).status, 200);
+  const pb = (await ph.get('/api/ghinhan?loai=phe_binh')).data;
+  assert.ok(pb.some(g => g.hoc_sinh.length > 1));
+  await gv.put('/api/lop/cai-dat', { phe_binh_cong_khai: '0' });
+  assert.equal((await ph.put('/api/lop/cai-dat', { phe_binh_cong_khai: '1' })).status, 403);
+});
+
+test('kết quả học tập: chỉ GVCN và đúng phụ huynh / học sinh xem được', async () => {
+  const gv = await dangNhap('cochunhiem');
+  const ph = await dangNhap('phuhuynh');
+  const bcs = await dangNhap('phutrach');
+  const hs = await dangNhap('hocsinh');
+  const con = ph.me.hoc_sinh[0].id;
+  const banKhac = (await gv.get('/api/hocsinh')).data.find(h => h.id !== con).id;
+  assert.equal((await ph.get(`/api/ketqua/hocsinh/${con}`)).status, 200);
+  assert.equal((await hs.get(`/api/ketqua/hocsinh/${con}`)).status, 200);
+  assert.equal((await ph.get(`/api/ketqua/hocsinh/${banKhac}`)).status, 403);
+  assert.equal((await bcs.get(`/api/ketqua/hocsinh/${con}`)).status, 403, 'ban cán sự không xem điểm bạn khác');
+  assert.equal((await gv.get(`/api/ketqua/hocsinh/${banKhac}`)).status, 200);
+  assert.equal((await bcs.get('/api/ketqua/bang?mon=1&hk=1')).status, 403);
+  assert.equal((await ph.put('/api/ketqua/bang', { mon: 1, hk: 1, diem: [] })).status, 403);
+});
+
+test('nhập điểm và tính ĐTB môn theo Thông tư 22', async () => {
+  assert.equal(tinhTB([8, 9, 10], 7, 8), Math.round((27 + 14 + 24) / 8 * 10) / 10);
+  assert.equal(tinhTB([8], null, 8), null, 'thiếu giữa kỳ thì chưa có ĐTB');
+  const gv = await dangNhap('cochunhiem');
+  const ph = await dangNhap('phuhuynh');
+  const con = ph.me.hoc_sinh[0].id;
+  const mon = (await gv.get('/api/monhoc')).data.find(m => m.kieu === 'diem');
+  const r = await gv.put('/api/ketqua/bang', { mon: mon.id, hk: 2, diem: [
+    { hocsinh_id: con, loai: 'tx', cot: 1, gia_tri: '8' }, { hocsinh_id: con, loai: 'tx', cot: 2, gia_tri: '9,5' },
+    { hocsinh_id: con, loai: 'gk', cot: 1, gia_tri: '7.5' }, { hocsinh_id: con, loai: 'ck', cot: 1, gia_tri: '9' },
+  ] });
+  assert.equal(r.status, 200);
+  const kq = (await ph.get(`/api/ketqua/hocsinh/${con}`)).data.mon.find(m => m.id === mon.id);
+  assert.deepEqual(kq.hk[2].tx, [8, 9.5]);
+  assert.equal(kq.hk[2].tb, Math.round((8 + 9.5 + 15 + 27) / 7 * 10) / 10);
+  // điểm sai bị từ chối, xóa ô thì mất điểm
+  assert.equal((await gv.put('/api/ketqua/bang', { mon: mon.id, hk: 2, diem: [{ hocsinh_id: con, loai: 'ck', cot: 1, gia_tri: '11' }] })).status, 400);
+  await gv.put('/api/ketqua/bang', { mon: mon.id, hk: 2, diem: [{ hocsinh_id: con, loai: 'ck', cot: 1, gia_tri: '' }] });
+  const kq2 = (await ph.get(`/api/ketqua/hocsinh/${con}`)).data.mon.find(m => m.id === mon.id);
+  assert.equal(kq2.hk[2].ck, null);
+  assert.equal(kq2.hk[2].tb, null);
+});
+
+test('luồng duyệt: bài của ban cán sự chờ duyệt, người kiểm duyệt duyệt xong phụ huynh mới thấy', async () => {
+  const bcs = await dangNhap('phutrach');
+  const kd = await dangNhap('kiemduyet');
+  const ph = await dangNhap('phuhuynh');
+  const con = ph.me.hoc_sinh[0].id;
+  const r = await bcs.post('/api/ghinhan', { loai: 'tuyen_duong', ly_do: 'Bài kiểm thử duyệt', hoc_sinh: [con] });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.trang_thai, 'cho_duyet');
+  const thay = async () => (await ph.get('/api/ghinhan?loai=tuyen_duong')).data.some(g => g.id === r.data.id);
+  assert.equal(await thay(), false);
+  assert.equal((await bcs.post(`/api/ghinhan/${r.data.id}/duyet`)).status, 403, 'không tự duyệt bài mình');
+  assert.equal((await kd.post(`/api/ghinhan/${r.data.id}/duyet`)).status, 200);
+  assert.equal(await thay(), true);
+});
+
+test('ban cán sự chỉ sửa / xóa được bài của mình', async () => {
+  const bcs = await dangNhap('phutrach');
+  const gv = await dangNhap('cochunhiem');
+  const bai = (await gv.post('/api/bangtin', { tieu_de: 'Tin của cô' })).data;
+  assert.equal(bai.trang_thai, 'da_dang');
+  assert.equal((await bcs.put(`/api/bangtin/${bai.id}`, { tieu_de: 'sửa trộm' })).status, 403);
+  assert.equal((await bcs.del(`/api/bangtin/${bai.id}`)).status, 403);
+  const cua = (await bcs.post('/api/bangtin', { tieu_de: 'Tin của bạn' })).data;
+  assert.equal((await bcs.put(`/api/bangtin/${cua.id}`, { tieu_de: 'Đã sửa' })).status, 200);
+  assert.equal((await bcs.del(`/api/bangtin/${cua.id}`)).status, 200);
+});
+
+test('đánh dấu bài tập xong: chỉ cho con mình', async () => {
+  const ph = await dangNhap('phuhuynh');
+  const con = ph.me.hoc_sinh[0].id;
+  const bt = (await ph.get('/api/baitap?pham_vi=sap_toi')).data[0];
+  assert.equal((await ph.post(`/api/baitap/${bt.id}/xong`, { hocsinh_id: con, xong: true })).status, 200);
+  assert.ok((await ph.get('/api/baitap?pham_vi=sap_toi')).data.find(b => b.id === bt.id).xong_cua_toi.includes(con));
+  assert.equal((await ph.post(`/api/baitap/${bt.id}/xong`, { hocsinh_id: con + 1, xong: true })).status, 403);
+});
+
+test('thông báo: mở xem thì ghi nhận đã đọc', async () => {
+  const ph = await dangNhap('phuhuynh2');
+  const gv = await dangNhap('cochunhiem');
+  const truoc = (await ph.get('/api/bangtin/chua-doc')).data.chua_doc;
+  const b = (await ph.get('/api/bangtin')).data.find(x => !x.da_xem);
+  await ph.get(`/api/bangtin/${b.id}`);
+  assert.equal((await ph.get('/api/bangtin/chua-doc')).data.chua_doc, truoc - 1);
+  const dx = (await gv.get(`/api/bangtin/${b.id}/da-xem`)).data;
+  assert.ok(dx.da_xem.some(x => x.id === ph.me.id));
+});
+
+test('tạo tài khoản hàng loạt: mật khẩu tạm, bắt đổi mật khẩu lần đầu', async () => {
+  const gv = await dangNhap('cochunhiem');
+  const r = await gv.post('/api/taikhoan/hang-loat', { vai_tro: 'phuhuynh' });
+  assert.equal(r.status, 200);
+  assert.ok(r.data.tai_khoan.length >= 25);
+  const t = r.data.tai_khoan[0];
+  const moi = await dangNhap(t.username, t.mat_khau_tam);
+  assert.equal(moi.me.phai_doi_mk, true);
+  const bi = await moi.get('/api/homnay');
+  assert.equal(bi.status, 403);
+  assert.equal(bi.data.phaiDoiMatKhau, true);
+  assert.equal((await moi.post('/api/auth/doi-mat-khau', { mat_khau_cu: t.mat_khau_tam, mat_khau_moi: 'MatKhauMoi9' })).status, 200);
+  assert.equal((await moi.get('/api/homnay')).status, 200);
+  // chạy lại không tạo trùng
+  assert.equal((await gv.post('/api/taikhoan/hang-loat', { vai_tro: 'phuhuynh' })).data.tai_khoan.length, 0);
+});
+
+test('thiết lập lần đầu bị khóa khi đã có tài khoản', async () => {
+  const r = await fetch(`${base}/api/auth/thiet-lap`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'hack', mat_khau: 'Abcdefg1', ho_ten: 'x' }) });
+  assert.equal(r.status, 403);
+});
+
+test('trang Hôm nay trả đủ các mục', async () => {
+  const ph = await dangNhap('phuhuynh');
+  const d = (await ph.get('/api/homnay')).data;
+  for (const k of ['bang_tin', 'tuyen_duong', 'phe_binh', 'bai_tap', 'han_nop_sap_toi', 'lich_thi_sap_toi', 'tom_tat_con']) assert.ok(Array.isArray(d[k]), k);
+  assert.equal((await ph.get('/api/homnay?ngay=2026-13-40')).status, 400);
+});
