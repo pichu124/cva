@@ -42,6 +42,12 @@ test('/healthz trả 200 không cần đăng nhập', async () => {
   const r = await fetch(base + '/healthz');
   assert.equal(r.status, 200);
   assert.equal(await r.text(), 'ok');
+  // Bật FORCE_HTTPS: trang khác chuyển sang https, /healthz vẫn trả lời qua http trong máy
+  process.env.FORCE_HTTPS = '1';
+  try {
+    assert.equal((await fetch(base + '/healthz', { redirect: 'manual' })).status, 200);
+    assert.equal((await fetch(base + '/', { redirect: 'manual' })).status, 308);
+  } finally { delete process.env.FORCE_HTTPS; }
 });
 
 test('chưa đăng nhập thì không đọc được dữ liệu', async () => {

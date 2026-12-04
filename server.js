@@ -12,7 +12,8 @@ if (process.env.TRUST_PROXY !== '0') app.set('trust proxy', 1);
 app.disable('x-powered-by');
 
 app.use((req, res, next) => {
-  if (process.env.FORCE_HTTPS === '1' && !auth.isSecure(req)) {
+  // /healthz được hỏi thẳng trong máy bằng http (sau khi cài / cập nhật) nên không chuyển sang https
+  if (process.env.FORCE_HTTPS === '1' && !auth.isSecure(req) && req.path !== '/healthz') {
     return res.redirect(308, `https://${req.headers.host}${req.originalUrl}`);
   }
   res.setHeader('X-Content-Type-Options', 'nosniff');
