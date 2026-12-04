@@ -29,10 +29,12 @@ App.views.ketqua = {
       bang = `<div class="table-wrap"><table class="score-table responsive"><thead><tr><th>Môn</th><th>Thường xuyên</th><th>Giữa kỳ</th><th>Cuối kỳ</th><th>ĐTB môn</th></tr></thead><tbody>
         ${mon.map(m => { const r = dong(m); return `<tr><td>${UI.esc(m.ten)}${m.kieu === 'nhanxet' ? ' <span class="pill tiny">Đ/CĐ</span>' : ''}</td><td class="tx">${r.tx}</td><td>${r.gk}</td><td>${r.ck}</td><td class="tb">${r.tb}</td></tr>`; }).join('')}
         </tbody></table></div>
-        <div class="score-cards">${mon.map(m => { const r = dong(m); return `<div class="subject-card"><div class="hd"><b>${UI.esc(m.ten)}</b><span class="tbv">${r.tb}</span></div>
+        <div class="score-cards">${mon.map(m => { const r = dong(m); return `<div class="subject-card"><div class="hd"><b>${UI.esc(m.ten)}${m.kieu === 'nhanxet' ? ' <span class="pill tiny">Đ/CĐ</span>' : ''}</b><span class="tbv">${r.tb || (m.kieu === 'diem' ? '<span class="muted small">chưa đủ điểm</span>' : '')}</span></div>
           <div class="mini"><div><span>Thường xuyên</span><b>${r.tx}</b></div><div><span>Giữa kỳ</span><b>${r.gk || '—'}</b></div><div><span>Cuối kỳ</span><b>${r.ck || '—'}</b></div></div></div>`; }).join('')}</div>`;
     }
-    const nx = d.nhan_xet[caNam ? 2 : hk] || d.nhan_xet[1];
+    // Mỗi học kỳ hiện đúng nhận xét của học kỳ đó; Cả năm hiện nhận xét mới nhất
+    const hkNx = caNam ? (d.nhan_xet[2] && d.nhan_xet[2].noi_dung ? 2 : 1) : Number(hk);
+    const nx = d.nhan_xet[hkNx];
     root.innerHTML = `
       <div class="page-head">
         <div>${App.laGV() ? `<a href="#/hocsinh/${id}" class="btn sm ghost" style="margin-bottom:6px">${UI.icon('back', 16)} Hồ sơ</a>` : ''}
@@ -43,8 +45,8 @@ App.views.ketqua = {
         ${con.length > 1 && !App.laGV() ? `<select data-hs>${con.map(h => `<option value="${h.id}" ${h.id === id ? 'selected' : ''}>${UI.esc(h.ten_goi)}</option>`).join('')}</select>` : ''}
       </div>
       <div class="card flush">${bang}</div>
-      <p class="muted small" style="margin:8px 2px 0">ĐTB môn học kỳ = (Tổng điểm TX + 2 × Giữa kỳ + 3 × Cuối kỳ) ÷ (Số điểm TX + 5) — theo Thông tư 22. Có ĐTB khi đủ điểm cuối kỳ.</p>
-      ${nx && nx.noi_dung ? `<div class="card" style="margin-top:14px"><div class="card-title"><span class="chip-ico pri">${UI.icon('edit', 17)}</span>Nhận xét của giáo viên chủ nhiệm</div><div class="pre">${UI.esc(nx.noi_dung)}</div></div>` : ''}
+      <p class="muted small" style="margin:8px 2px 0">${caNam ? 'Cả năm = (TB học kỳ I + 2 × TB học kỳ II) ÷ 3.' : 'Điểm trung bình môn: điểm giữa kỳ tính gấp đôi, cuối kỳ gấp ba so với mỗi điểm thường xuyên (theo Thông tư 22). Chỉ có điểm trung bình khi đã có đủ điểm thường xuyên, giữa kỳ và cuối kỳ.'} Môn có nhãn <b>Đ/CĐ</b> đánh giá bằng nhận xét: <b>Đ</b> = Đạt, <b>CĐ</b> = Chưa đạt. Ô “—” là chưa có điểm.</p>
+      ${nx && nx.noi_dung ? `<div class="card" style="margin-top:14px"><div class="card-title"><span class="chip-ico pri">${UI.icon('edit', 17)}</span>Nhận xét học kỳ ${hkNx === 2 ? 'II' : 'I'} của cô chủ nhiệm</div><div class="pre">${UI.esc(nx.noi_dung)}</div></div>` : ''}
       ${App.laGV() && !caNam ? `<div class="card" style="margin-top:14px"><div class="card-title">Nhận xét học kỳ ${hk === '2' ? 'II' : 'I'} (cô chủ nhiệm)</div>
         <textarea data-nx rows="4" style="width:100%;padding:10px;border-radius:12px;border:1px solid var(--line-strong);background:var(--surface)">${UI.esc((d.nhan_xet[hk] || {}).noi_dung || '')}</textarea>
         <div style="margin-top:8px;text-align:right"><button class="btn primary sm" data-luu-nx>Lưu nhận xét</button></div></div>` : ''}`;
@@ -99,7 +101,7 @@ App.views.ketqua = {
         <button class="btn primary" data-luu>${UI.icon('check', 17)} Lưu điểm</button>
       </div>
       <p class="muted small" style="margin:-4px 2px 10px">${nx ? 'Môn đánh giá bằng nhận xét: nhập <b>Đ</b> (Đạt) hoặc <b>CĐ</b> (Chưa đạt).' : 'Điểm từ 0 đến 10, dùng dấu phẩy hoặc chấm. Có thể dán cả cột điểm từ Excel vào ô đầu tiên.'} Để trống = xóa điểm.</p>
-      <div class="card flush"><div class="table-wrap" data-grid></div></div>`;
+      <div class="card flush"><div class="table-wrap entry-wrap" data-grid></div></div>`;
     ve();
 
     const tinhTB = (tr) => {
@@ -144,9 +146,17 @@ App.views.ketqua = {
       }));
     });
 
-    const go = (o) => { location.hash = `#/ketqua?${new URLSearchParams({ mon, hk, ...o })}`; };
-    root.querySelector('[data-mon]').onchange = (e) => go({ mon: e.target.value });
-    root.querySelector('[data-hk]').onchange = (e) => go({ hk: e.target.value });
+    // Đổi môn / học kỳ / sang trang khác khi còn ô chưa lưu: hỏi trước
+    const chuaLuu = () => [...grid.querySelectorAll('input')].filter(i => i.value.trim() !== (i.dataset.goc || '')).length;
+    App.chanRoi = () => { const n = chuaLuu(); return n ? `Còn ${n} ô điểm chưa lưu. Rời đi sẽ mất các điểm này. Vẫn rời đi?` : ''; };
+    const go = (o, sel, cu) => {
+      const hoi = App.chanRoi();
+      if (hoi && !window.confirm(hoi)) { sel.value = cu; return; }
+      App.chanRoi = null;
+      location.hash = `#/ketqua?${new URLSearchParams({ mon, hk, ...o })}`;
+    };
+    root.querySelector('[data-mon]').onchange = (e) => go({ mon: e.target.value }, e.target, mon);
+    root.querySelector('[data-hk]').onchange = (e) => go({ hk: e.target.value }, e.target, hk);
     root.querySelector('[data-them-cot]').onclick = () => {
       // giữ phần đang nhập
       for (const i of grid.querySelectorAll('input')) {

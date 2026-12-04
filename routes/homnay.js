@@ -17,9 +17,10 @@ function ngayLanCan(u, ngay, huong) {
   const ss = huong < 0 ? '<' : '>';
   const ord = huong < 0 ? 'DESC' : 'ASC';
   const loc = locTrangThai(u);
+  const xem = ghinhan.dieuKienXem(u, 'g');
   const r = db.get(`SELECT ngay FROM (
-      SELECT ngay FROM bangtin WHERE ${loc} UNION SELECT ngay FROM ghinhan WHERE ${loc} UNION SELECT ngay FROM baitap WHERE ${loc}
-    ) WHERE ngay ${ss} ? ORDER BY ngay ${ord} LIMIT 1`, [ngay]);
+      SELECT ngay FROM bangtin WHERE ${loc} UNION SELECT g.ngay FROM ghinhan g WHERE ${locTrangThai(u, 'g')} AND ${xem.sql} UNION SELECT ngay FROM baitap WHERE ${loc}
+    ) WHERE ngay ${ss} ? ORDER BY ngay ${ord} LIMIT 1`, [...xem.params, ngay]);
   return r ? r.ngay : null;
 }
 

@@ -2,7 +2,7 @@
 const express = require('express');
 const db = require('../lib/db');
 const { homNay, congNgay } = require('../lib/ngay');
-const { chiBanBienTap, trangThaiMoi, HttpError } = require('../lib/quyen');
+const { chiBanBienTap, trangThaiMoi, laGV, HttpError } = require('../lib/quyen');
 const { lamSach } = require('../lib/kiemtra');
 const { locTrangThai, layHoac404, kiemQuyenSua, ganRoutesChung, COT_NGUOI_TAO } = require('../lib/noidung');
 
@@ -36,7 +36,7 @@ function danhSach(u, where, params, limit = 50, offset = 0) {
 
 router.get('/bangtin', (req, res) => {
   const { ngay, q } = req.query;
-  const trang = Math.max(0, Number(req.query.trang) || 0);
+  const trang = Math.min(1000, Math.max(0, Math.floor(Number(req.query.trang)) || 0));
   const where = [];
   const params = [];
   if (ngay) { where.push('b.ngay = ?'); params.push(String(ngay)); }
@@ -53,6 +53,13 @@ router.get('/bangtin/chua-doc', (req, res) => {
     AND NOT EXISTS (SELECT 1 FROM bangtin_daxem d WHERE d.bangtin_id = b.id AND d.user_id = ?)
     AND b.ngay >= ?`, [req.user.id, congNgay(homNay(), -30)]).n;
   res.json({ chua_doc: n });
+});
+
+// Đánh dấu đã đọc mọi thông báo đã đăng (phụ huynh đọc lướt trên danh sách, không mở từng bài)
+router.post('/bangtin/da-doc-het', (req, res) => {
+  const r = db.run(`INSERT OR IGNORE INTO bangtin_daxem (bangtin_id, user_id)
+    SELECT b.id, ? FROM bangtin b WHERE b.trang_thai = 'da_dang'`, [req.user.id]);
+  res.json({ ok: true, so: r.changes });
 });
 
 router.get('/bangtin/:id', (req, res) => {
@@ -78,6 +85,7 @@ router.get('/bangtin/:id/da-xem', chiBanBienTap, (req, res) => {
 
 router.post('/bangtin', chiBanBienTap, (req, res) => {
   const v = lamSach(req.body, TRUONG);
+  if (!laGV(req.user)) v.ghim = 0; // chỉ cô ghim bài lên đầu trang
   const r = db.run(`INSERT INTO bangtin (ngay, tieu_de, boi_canh, noi_dung, thoi_gian, dia_diem, trang_phuc, luu_y, quan_trong, ghim, trang_thai, nguoi_tao)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   [v.ngay || homNay(), v.tieu_de, v.boi_canh, v.noi_dung, v.thoi_gian, v.dia_diem, v.trang_phuc, v.luu_y, v.quan_trong, v.ghim, trangThaiMoi(req.user), req.user.id]);
@@ -90,6 +98,7 @@ router.put('/bangtin/:id', chiBanBienTap, (req, res) => {
   kiemQuyenSua(req.user, cu);
   const v = { ...cu, ...lamSach(req.body, TRUONG, { partial: true }) };
   if (!v.ngay) v.ngay = cu.ngay;
+  if (!laGV(req.user)) v.ghim = cu.ghim;
   db.run(`UPDATE bangtin SET ngay=?, tieu_de=?, boi_canh=?, noi_dung=?, thoi_gian=?, dia_diem=?, trang_phuc=?, luu_y=?, quan_trong=?, ghim=?, trang_thai=?, sua_luc=datetime('now') WHERE id=?`,
     [v.ngay, v.tieu_de, v.boi_canh, v.noi_dung, v.thoi_gian, v.dia_diem, v.trang_phuc, v.luu_y, v.quan_trong, v.ghim,
       trangThaiMoi(req.user), cu.id]);

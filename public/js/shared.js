@@ -5,7 +5,24 @@ window.Mau = (() => {
   const LOAI_THI = { kt_thuong_xuyen: 'Kiểm tra thường xuyên', giua_ky: 'Kiểm tra giữa kỳ', cuoi_ky: 'Kiểm tra cuối kỳ', thi_thu: 'Thi thử', khac: 'Khác' };
   const items = new Map(); // "loai:id" → bản ghi, để nút Sửa lấy lại dữ liệu
 
-  const coTheSua = (it) => App.laGV() || App.coTheDuyet() || (App.laBBT() && it.nguoi_tao === App.me.id);
+  // Khớp với máy chủ: bạn kiểm duyệt không sửa / xóa được bài cô chủ nhiệm đăng
+  const coTheSua = (it) => App.laGV() || (App.laBBT() && it.nguoi_tao === App.me.id)
+    || (App.coTheDuyet() && it.vai_tro_nguoi_tao !== 'gvcn');
+  const phaiDuyet = () => !App.laGV() && !App.coTheDuyet() && App.lop.cai_dat.can_duyet === '1';
+  // Ban cán sự sửa bài ĐÃ ĐĂNG: bài sẽ ẩn với phụ huynh tới khi được duyệt lại → hỏi trước
+  async function hoiTruocKhiSua(it) {
+    if (it && it.trang_thai === 'da_dang' && phaiDuyet()
+      && !await UI.confirm('Bài này đang hiện với phụ huynh. Sửa xong bài sẽ tạm ẩn cho tới khi được duyệt lại. Vẫn lưu?', { ok: 'Lưu, gửi duyệt lại' })) {
+      throw new Error('Chưa lưu');
+    }
+  }
+  // Câu báo sau khi lưu, giống nhau cho mọi loại bài
+  function baoDaLuu(it) {
+    if (phaiDuyet()) UI.toast('Đã gửi — chờ kiểm duyệt. Bài hiện với phụ huynh sau khi được duyệt.');
+    else if (it && it.trang_thai === 'cho_duyet') UI.toast('Đã lưu và đăng');
+    else UI.toast(it ? 'Đã lưu' : 'Đã đăng');
+    App.capNhatHuyHieu();
+  }
   const conIds = () => App.conCuaToi().map(h => h.id);
 
   function tools(kieu, it) {
@@ -30,7 +47,7 @@ window.Mau = (() => {
       const ctx = [
         hienNgay ? `<span>${icon('calendar', 13)}</span><span>${esc(UI.tuongDoi(g.ngay))}</span>` : '',
         g.boi_canh ? `<span>${esc(g.boi_canh)}</span>` : '',
-        g.nguoi_ghi ? `<span>· ${esc(g.nguoi_ghi)}</span>` : '',
+        g.nguoi_ghi ? `<span>${g.boi_canh || hienNgay ? '· ' : ''}${esc(g.nguoi_ghi)}</span>` : '',
         g.muc_do ? `<span class="pill ${g.muc_do === 'nhac_nho' ? '' : 'bad'}">${esc(MUC_DO[g.muc_do])}</span>` : '',
         choDuyet(g),
       ].filter(Boolean).join(' ');
@@ -38,7 +55,7 @@ window.Mau = (() => {
         <div class="names">${names}</div>
         <div class="reason">${esc(g.ly_do)}</div>
         ${ctx ? `<div class="ctx">${ctx}</div>` : ''}
-        ${g.ghi_chu ? `<div class="small muted" style="margin-top:3px">${esc(g.ghi_chu)}</div>` : ''}
+        ${g.ghi_chu ? `<div class="small muted" style="margin-top:3px">${icon('shield', 12)} Nội bộ: ${esc(g.ghi_chu)}</div>` : ''}
         ${tools('ghinhan', g)}
       </div>`;
     }).join('');
@@ -47,7 +64,9 @@ window.Mau = (() => {
   function khoiGhiNhan(loai, list, opts = {}) {
     const td = loai === 'tuyen_duong';
     const tieuDe = td ? 'Tuyên dương' : 'Phê bình – nhắc nhở';
-    const rong = td ? 'Chưa có lời tuyên dương' : 'Không có bạn nào bị nhắc nhở 🎉';
+    // Phụ huynh / học sinh chỉ thấy phần của con mình nên không nói "cả lớp không ai bị nhắc"
+    const rieng = !App.laBBT() && !td && App.lop.cai_dat.phe_binh_cong_khai !== '1';
+    const rong = td ? 'Chưa có lời tuyên dương' : rieng ? 'Con không bị nhắc nhở 🎉' : 'Không có bạn nào bị nhắc nhở 🎉';
     return `<div class="card ${td ? 'good-list' : 'bad-list'}">
       <div class="card-title"><span class="chip-ico ${td ? 'good' : 'bad'}">${icon(td ? 'star' : 'alert', 18)}</span>${opts.chu || ''}${tieuDe}
         <span class="muted small" style="font-weight:600">${list.length ? `(${list.length})` : ''}</span>
@@ -94,7 +113,7 @@ window.Mau = (() => {
     const xong = b.xong_cua_toi || [];
     const tatCaXong = con.length && con.every(h => xong.includes(h.id));
     const check = con.length && b.trang_thai === 'da_dang'
-      ? con.map(h => `<button class="check ${xong.includes(h.id) ? 'on' : ''}" data-act="xong" data-id="${b.id}" data-hs="${h.id}" title="${con.length > 1 ? esc(h.ten_goi) + ': ' : ''}Đánh dấu đã làm xong" aria-label="Đã làm xong">${icon('check', 16, 3)}</button>`).join('')
+      ? con.map(h => `<button class="check ${xong.includes(h.id) ? 'on' : ''}" data-act="xong" data-id="${b.id}" data-hs="${h.id}" title="${con.length > 1 ? esc(h.ten_goi) + ': ' : ''}Đánh dấu đã làm xong" aria-label="Đã làm xong">${icon('check', 20, 3)}</button>`).join('')
       : `<span class="chip-ico pri" style="width:28px;height:28px">${icon('book', 15)}</span>`;
     return `<div class="hw ${tatCaXong ? 'done' : ''}">
       <div style="display:flex;flex-direction:column;gap:4px">${check}</div>
@@ -142,7 +161,12 @@ window.Mau = (() => {
     if (!goiY) { try { goiY = await API.get('/api/ghinhan/goi-y'); } catch (_) { goiY = {}; } }
     return goiY;
   }
-  const gop = (...ds) => [...new Set(ds.flat().filter(Boolean))].slice(0, 8);
+  // Gợi ý nhanh: đã dùng gần đây trước, mục mặc định (giám thị, cờ đỏ…) luôn có mặt
+  const gop = (...ds) => {
+    const macDinh = ds.length > 1 ? ds[ds.length - 1] : [];
+    const truoc = [...new Set(ds.slice(0, -1).flat().filter(Boolean))].filter(x => !macDinh.includes(x));
+    return [...truoc.slice(0, Math.max(4, 10 - macDinh.length)), ...macDinh];
+  };
 
   async function formGhiNhan(loai, it, ngay, xong, chonSan = []) {
     const g = await layGoiY();
@@ -152,6 +176,7 @@ window.Mau = (() => {
     const fields = [
       { name: 'hoc_sinh', label: 'Học sinh', type: 'students', required: true, students: App.lop.hoc_sinh || [], value: it ? it.hoc_sinh.map(h => h.id) : chonSan },
       { name: 'ly_do', label: td ? 'Lý do tuyên dương' : 'Lý do phê bình', required: true, value: it ? it.ly_do : '',
+        hint: td ? '' : 'Gia đình của mọi em trong lượt này đều đọc được lý do — đừng ghi tên bạn khác vào đây.',
         quick: gop(td ? g.ly_do_tuyen_duong : g.ly_do_phe_binh, td ? LY_DO_TD : LY_DO_PB) },
       { name: 'boi_canh', label: 'Bối cảnh', placeholder: 'Ví dụ: Tiết Toán, Sinh hoạt…', value: it ? it.boi_canh : '',
         quick: gop(g.boi_canh, mon.slice(0, 6).map(m => `Tiết ${m.ten}`), BOI_CANH_MAC_DINH) },
@@ -160,15 +185,17 @@ window.Mau = (() => {
     ];
     if (!td) fields.push({ name: 'muc_do', label: 'Mức độ', type: 'select', value: it ? it.muc_do : 'nhac_nho', options: [{ value: '', label: '— Không ghi —' }, ...Object.entries(MUC_DO).map(([value, label]) => ({ value, label }))] });
     fields.push({ name: 'ngay', label: 'Ngày', type: 'date', value: it ? it.ngay : (ngay || UI.homNay()) });
-    fields.push({ name: 'ghi_chu', label: 'Ghi chú thêm', value: it ? it.ghi_chu : '', placeholder: 'Không bắt buộc' });
+    fields.push({ name: 'ghi_chu', label: 'Ghi chú nội bộ', value: it ? it.ghi_chu : '', placeholder: 'Không bắt buộc', hint: 'Chỉ cô và ban cán sự thấy — phụ huynh, học sinh không thấy.' });
     UI.formModal({
       title: `${it ? 'Sửa' : 'Ghi'} ${td ? 'tuyên dương' : 'phê bình'}`,
       fields,
+      submitText: it ? 'Lưu' : (phaiDuyet() ? 'Gửi duyệt' : 'Lưu'),
       onSubmit: async (v) => {
         v.loai = it ? it.loai : loai;
+        await hoiTruocKhiSua(it);
         if (it) await API.put(`/api/ghinhan/${it.id}`, v); else await API.post('/api/ghinhan', v);
         goiY = null;
-        UI.toast(App.coTheDuyet() || App.lop.cai_dat.can_duyet !== '1' ? 'Đã lưu' : 'Đã lưu — chờ kiểm duyệt');
+        baoDaLuu(it);
         if (xong) xong();
       },
     });
@@ -188,12 +215,14 @@ window.Mau = (() => {
         { name: 'noi_dung', label: 'Nội dung', type: 'textarea', rows: 6, value: it ? it.noi_dung : '', hint: 'Xuống dòng và gạch đầu dòng "-" đều được giữ nguyên.' },
         { name: 'ngay', label: 'Ngày đăng', type: 'date', value: it ? it.ngay : (ngay || UI.homNay()) },
         { name: 'quan_trong', label: 'Đánh dấu quan trọng', type: 'checkbox', value: it ? it.quan_trong : false },
-        { name: 'ghim', label: 'Ghim lên đầu trang', type: 'checkbox', value: it ? it.ghim : false },
+        ...(App.laGV() ? [{ name: 'ghim', label: 'Ghim lên đầu trang', type: 'checkbox', value: it ? it.ghim : false }] : []),
       ],
-      submitText: it ? 'Lưu' : 'Đăng',
+      submitText: it ? 'Lưu' : (phaiDuyet() ? 'Gửi duyệt' : 'Đăng'),
       onSubmit: async (v) => {
+        if (!App.laGV()) v.ghim = it ? it.ghim : false;
+        await hoiTruocKhiSua(it);
         if (it) await API.put(`/api/bangtin/${it.id}`, v); else await API.post('/api/bangtin', v);
-        UI.toast(App.coTheDuyet() || App.lop.cai_dat.can_duyet !== '1' ? 'Đã đăng' : 'Đã gửi — chờ kiểm duyệt');
+        baoDaLuu(it);
         if (xong) xong();
       },
     });
@@ -211,10 +240,12 @@ window.Mau = (() => {
         { name: 'ghi_chu', label: 'Ghi chú', value: it ? it.ghi_chu : '', placeholder: 'Ví dụ: làm vào giấy kiểm tra, tiết sau nộp' },
         { name: 'ngay', label: 'Ngày giao', type: 'date', value: it ? it.ngay : (ngay || UI.homNay()) },
       ],
-      submitText: it ? 'Lưu' : 'Giao bài',
+      submitText: it ? 'Lưu' : (phaiDuyet() ? 'Gửi duyệt' : 'Giao bài'),
       onSubmit: async (v) => {
+        if (v.han_nop && v.ngay && v.han_nop < v.ngay) throw new Error('Hạn nộp đang sớm hơn ngày giao — kiểm tra lại ngày');
+        await hoiTruocKhiSua(it);
         if (it) await API.put(`/api/baitap/${it.id}`, v); else await API.post('/api/baitap', v);
-        UI.toast('Đã lưu');
+        baoDaLuu(it);
         if (xong) xong();
       },
     });
@@ -232,9 +263,11 @@ window.Mau = (() => {
         { name: 'noi_dung', label: 'Nội dung / phạm vi ôn tập', type: 'textarea', rows: 4, value: it ? it.noi_dung : '' },
         { name: 'ghi_chu', label: 'Ghi chú', value: it ? it.ghi_chu : '', placeholder: 'Mang máy tính cầm tay, thước…' },
       ],
+      submitText: it ? 'Lưu' : (phaiDuyet() ? 'Gửi duyệt' : 'Lưu'),
       onSubmit: async (v) => {
+        await hoiTruocKhiSua(it);
         if (it) await API.put(`/api/lichthi/${it.id}`, v); else await API.post('/api/lichthi', v);
-        UI.toast('Đã lưu');
+        baoDaLuu(it);
         if (xong) xong();
       },
     });
@@ -298,7 +331,7 @@ window.Mau = (() => {
             const hw = b.closest('.hw');
             hw.classList.toggle('done', App.conCuaToi().every(h => it.xong_cua_toi.includes(h.id)));
           }
-          if (on) UI.toast('Giỏi lắm! Đã đánh dấu hoàn thành');
+          if (on) UI.toast(App.me.vai_tro === 'hocsinh' ? 'Giỏi lắm! Đã đánh dấu hoàn thành' : 'Đã đánh dấu con làm xong');
         } else if (act === 'da-xem') {
           const r = await API.get(`/api/bangtin/${id}/da-xem`);
           const dong = (x) => `<div class="list-item" style="padding:8px 0"><div class="grow"><div class="t">${esc(x.ho_ten)}</div>
@@ -325,37 +358,56 @@ window.Mau = (() => {
   }
 
   // Văn bản tóm tắt một ngày để dán vào nhóm Zalo / Messenger
+  // Văn bản dán vào nhóm Zalo CHUNG của lớp: chỉ gồm những gì cả lớp được xem trong app.
+  // - Bỏ bài đang chờ duyệt.
+  // - Phê bình / tuyên dương đang để riêng tư: chỉ ghi số lượt, không ghi tên.
   function vanBanNgay(d) {
     const cd = App.lop.cai_dat;
+    const da = (x) => x.trang_thai === 'da_dang';
     const ten = (g) => g.hoc_sinh.map(h => h.ten_goi).join(', ') + (g.so_ban_khac ? ` và ${g.so_ban_khac} bạn khác` : '');
     const ctx = (g) => [g.boi_canh, g.nguoi_ghi].filter(Boolean).join(' – ');
-    const L = [`📅 ${UI.ngayDu(d.ngay).toUpperCase()} — ${String(cd.ten_lop).toUpperCase()}`, ''];
-    if (d.bang_tin.length) {
+    const thut = (s) => s.split('\n').map(x => `   ${x}`).join('\n');
+    const bangTin = d.bang_tin.filter(da);
+    const baiTap = d.bai_tap.filter(da);
+    const td = d.tuyen_duong.filter(da);
+    const pb = d.phe_binh.filter(da);
+    const thi = d.ngay === d.hom_nay ? (d.lich_thi_sap_toi || []).filter(l => da(l) && l.ngay <= UI.congNgay(d.hom_nay, 14)) : [];
+    const L = [`📅 ${UI.ngayDu(d.ngay).toUpperCase()} — ${String(cd.ten_lop || '').toUpperCase()}`, ''];
+    if (bangTin.length) {
       L.push('📢 THÔNG BÁO');
-      for (const b of d.bang_tin) {
-        L.push(`• ${b.tieu_de}${b.boi_canh ? ` (${b.boi_canh})` : ''}`);
-        if (b.thoi_gian) L.push(`   - Thời gian: ${b.thoi_gian}`);
-        if (b.dia_diem) L.push(`   - Địa điểm: ${b.dia_diem}`);
-        if (b.trang_phuc) L.push(`   - Trang phục: ${b.trang_phuc}`);
-        if (b.luu_y) L.push(`   - Lưu ý: ${b.luu_y}`);
-        if (b.noi_dung) L.push(b.noi_dung.split('\n').map(x => `   ${x}`).join('\n'));
+      for (const b of bangTin) {
+        L.push(`▪️ ${b.tieu_de}${b.boi_canh ? ` (${b.boi_canh})` : ''}`);
+        if (b.thoi_gian) L.push(`   🕘 Thời gian: ${b.thoi_gian}`);
+        if (b.dia_diem) L.push(`   📍 Địa điểm: ${b.dia_diem}`);
+        if (b.trang_phuc) L.push(`   👕 Trang phục: ${b.trang_phuc}`);
+        if (b.luu_y) L.push(`   ❗ Lưu ý: ${b.luu_y}`);
+        if (b.noi_dung) L.push(thut(b.noi_dung));
       }
       L.push('');
     }
-    if (d.bai_tap.length) {
+    if (baiTap.length) {
       L.push('📚 BÀI TẬP / NHẮC VIỆC');
-      for (const b of d.bai_tap) {
-        L.push(`• ${b.ten_mon || b.boi_canh || 'Chung'}${b.han_nop ? ` (hạn ${UI.dd(b.han_nop)}${b.gio_han ? ' ' + b.gio_han : ''})` : ''}:`);
-        L.push(b.noi_dung.split('\n').map(x => `   ${x}`).join('\n'));
+      for (const b of baiTap) {
+        L.push(`▪️ ${b.ten_mon || b.boi_canh || 'Chung'}${b.han_nop ? ` (hạn ${UI.dd(b.han_nop)}${b.gio_han ? ' ' + b.gio_han : ''})` : ''}:`);
+        L.push(thut(b.noi_dung));
       }
       L.push('');
     }
-    L.push('🌟 TUYÊN DƯƠNG');
-    if (d.tuyen_duong.length) d.tuyen_duong.forEach((g, i) => L.push(`${i + 1}. ${ten(g)} — ${g.ly_do}${ctx(g) ? ` (${ctx(g)})` : ''}`));
-    else L.push('Không có');
-    L.push('', '⚠️ PHÊ BÌNH – NHẮC NHỞ');
-    if (d.phe_binh.length) d.phe_binh.forEach((g, i) => L.push(`${i + 1}. ${ten(g)} — ${g.ly_do}${ctx(g) ? ` (${ctx(g)})` : ''}`));
-    else L.push('Không có');
+    if (thi.length) {
+      L.push('📝 LỊCH KIỂM TRA SẮP TỚI');
+      for (const l of thi) L.push(`▪️ ${UI.thuNgan(l.ngay)} ${UI.dd(l.ngay)}: ${l.ten_mon || 'Kiểm tra'} — ${LOAI_THI[l.loai] || l.loai}${l.gio ? `, ${l.gio}` : ''}${l.phong ? `, ${l.phong}` : ''}`);
+      L.push('');
+    }
+    const khoi = (tieuDe, ds, congKhai, chu) => {
+      L.push(tieuDe);
+      if (!ds.length) L.push('Không có');
+      else if (congKhai) ds.forEach((g, i) => L.push(`${i + 1}. ${ten(g)} — ${g.ly_do}${ctx(g) ? ` (${ctx(g)})` : ''}`));
+      else L.push(`Có ${ds.length} lượt ${chu} — phụ huynh xem chi tiết của con trong app.`);
+      L.push('');
+    };
+    khoi('🌟 TUYÊN DƯƠNG', td, cd.tuyen_duong_cong_khai === '1', 'tuyên dương');
+    khoi('⚠️ PHÊ BÌNH – NHẮC NHỞ', pb, cd.phe_binh_cong_khai === '1', 'nhắc nhở');
+    L.push(`👉 Xem đầy đủ: ${location.origin}`);
     return L.join('\n');
   }
 

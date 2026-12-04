@@ -90,6 +90,9 @@ router.get('/hocsinh', (req, res) => {
     const tk = db.all(`SELECT l.hocsinh_id, u.id, u.username, u.ho_ten, u.vai_tro, u.active
       FROM lienket l JOIN users u ON u.id = l.user_id ORDER BY u.vai_tro, u.id`);
     for (const h of ds) h.tai_khoan = tk.filter(t => t.hocsinh_id === h.id);
+  } else {
+    // Ghi chú về học sinh là của riêng cô (hoàn cảnh gia đình…): ban cán sự không nhận
+    for (const h of ds) delete h.ghi_chu;
   }
   res.json(ds);
 });
@@ -100,19 +103,37 @@ function tenGoiTuHoTen(hoTen) {
   return p[p.length - 1];
 }
 
+// Một dòng dán vào → [họ tên, tên gọi]. Nhận cả kiểu gõ tay "1. Nguyễn Văn An | An"
+// lẫn kiểu dán từ Excel "1⇥Nguyễn Văn An⇥12/03/2010" (bỏ cột STT, lấy ô đầu tiên có chữ).
+function tachDong(d) {
+  if (d.includes('|')) {
+    const [a, b] = d.split('|');
+    return [a.replace(/^\d+[.)]?\s+/, '').trim(), (b || '').trim()];
+  }
+  const o = d.split('\t').map(s => s.trim()).filter(Boolean);
+  const coChu = o.filter(s => /\p{L}/u.test(s) && !/^\d+[.)]?$/.test(s));
+  return [(coChu[0] || '').replace(/^\d+[.)]?\s+/, '').trim(), ''];
+}
+
 // Thêm nhiều học sinh một lúc: mỗi dòng một bạn, có thể kèm "Tên gọi" sau dấu "|"
 router.post('/hocsinh', chiGV, (req, res) => {
-  const dong = String((req.body || {}).danh_sach || '').split('\n').map(s => s.trim()).filter(Boolean);
+  const choTrung = (req.body || {}).cho_trung === true;
+  const dong = String((req.body || {}).danh_sach || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   if (!dong.length) throw new HttpError(400, 'Danh sách trống');
   if (dong.length > 80) throw new HttpError(400, 'Tối đa 80 học sinh một lần');
   const them = db.tx(() => {
     let stt = db.get('SELECT COALESCE(MAX(stt),0) AS n FROM hocsinh WHERE active = 1').n;
     const ids = [];
+    const trung = [];
+    const daCo = new Set(db.all('SELECT ho_ten FROM hocsinh WHERE active = 1').map(h => h.ho_ten.toLowerCase()));
     for (const d of dong) {
-      const [hoTenRaw, tenGoiRaw] = d.replace(/^\d+[.)]\s*/, '').split('|');
-      const hoTen = hoTenRaw.trim().slice(0, 100);
+      const [hoTenRaw, tenGoiRaw] = tachDong(d);
+      const hoTen = hoTenRaw.replace(/\s+/g, ' ').slice(0, 100);
       if (!hoTen) continue;
-      const tenGoi = (tenGoiRaw || '').trim().slice(0, 50) || tenGoiTuHoTen(hoTen);
+      // Dán lại lần nữa: không nhân đôi lớp
+      if (!choTrung && daCo.has(hoTen.toLowerCase())) { trung.push(hoTen); continue; }
+      daCo.add(hoTen.toLowerCase());
+      const tenGoi = tenGoiRaw.slice(0, 50) || tenGoiTuHoTen(hoTen);
       ids.push(db.run('INSERT INTO hocsinh (stt, ho_ten, ten_goi) VALUES (?, ?, ?)', [++stt, hoTen, tenGoi]).lastInsertRowid);
     }
     // Tên gọi trùng nhau → thêm họ để phân biệt
@@ -125,9 +146,9 @@ router.post('/hocsinh', chiGV, (req, res) => {
         db.run('UPDATE hocsinh SET ten_goi = ? WHERE id = ?', [`${ho} ${h.ten_goi}`, h.id]);
       }
     }
-    return ids.length;
+    return { them: ids.length, trung };
   });
-  res.json({ them });
+  res.json(them);
 });
 
 router.put('/hocsinh/:id', chiGV, (req, res) => {
@@ -146,9 +167,21 @@ router.put('/hocsinh/:id', chiGV, (req, res) => {
 });
 
 // Chuyển lớp / thôi học: ẩn khỏi danh sách, dữ liệu cũ giữ nguyên
+// Tài khoản phụ huynh / học sinh chỉ gắn với em này (không còn em nào khác đang học) thì khóa luôn.
 router.delete('/hocsinh/:id', chiGV, (req, res) => {
-  db.run('UPDATE hocsinh SET active = 0 WHERE id = ?', [req.params.id]);
-  res.json({ ok: true });
+  const khoa = db.tx(() => {
+    db.run('UPDATE hocsinh SET active = 0 WHERE id = ?', [req.params.id]);
+    const tk = db.all(`SELECT u.id FROM users u JOIN lienket l ON l.user_id = u.id
+      WHERE l.hocsinh_id = ? AND u.vai_tro IN ('phuhuynh','hocsinh') AND u.active = 1
+        AND NOT EXISTS (SELECT 1 FROM lienket l2 JOIN hocsinh h2 ON h2.id = l2.hocsinh_id
+          WHERE l2.user_id = u.id AND h2.active = 1)`, [req.params.id]);
+    for (const t of tk) {
+      db.run('UPDATE users SET active = 0 WHERE id = ?', [t.id]);
+      db.run('DELETE FROM sessions WHERE user_id = ?', [t.id]);
+    }
+    return tk.length;
+  });
+  res.json({ ok: true, khoa_tai_khoan: khoa });
 });
 
 // ---------- Tài khoản ----------
@@ -174,8 +207,12 @@ function tenDangNhapMoi(goc) {
 router.get('/taikhoan', chiGV, (req, res) => {
   const ds = db.all(`SELECT id, username, ho_ten, vai_tro, kiem_duyet, active, phai_doi_mk, tao_luc,
       (SELECT COUNT(*) FROM push_dangky p WHERE p.user_id = users.id) AS so_may FROM users ORDER BY vai_tro, ho_ten`);
-  const lk = db.all('SELECT l.user_id, h.id, h.ten_goi FROM lienket l JOIN hocsinh h ON h.id = l.hocsinh_id');
-  for (const u of ds) u.hoc_sinh = lk.filter(x => x.user_id === u.id).map(x => ({ id: x.id, ten_goi: x.ten_goi }));
+  const lk = db.all('SELECT l.user_id, h.id, h.ten_goi, h.stt FROM lienket l JOIN hocsinh h ON h.id = l.hocsinh_id ORDER BY h.stt');
+  for (const u of ds) u.hoc_sinh = lk.filter(x => x.user_id === u.id).map(x => ({ id: x.id, ten_goi: x.ten_goi, stt: x.stt }));
+  // Cô → ban cán sự → phụ huynh → học sinh; trong mỗi nhóm theo số thứ tự của em (bố, mẹ cùng em đứng cạnh nhau)
+  const THU_TU = { gvcn: 0, bcs: 1, phuhuynh: 2, hocsinh: 3 };
+  const sttDau = (u) => (u.hoc_sinh[0] ? u.hoc_sinh[0].stt : 9999);
+  ds.sort((a, b) => THU_TU[a.vai_tro] - THU_TU[b.vai_tro] || sttDau(a) - sttDau(b) || a.id - b.id);
   res.json(ds);
 });
 
@@ -281,7 +318,8 @@ router.post('/taikhoan/:id/cap-lai-mat-khau', chiGV, wrap(async (req, res) => {
   if (!u) throw new HttpError(404, 'Không tìm thấy tài khoản');
   if (u.id === req.user.id) throw new HttpError(400, 'Đổi mật khẩu của chính mình ở mục Tài khoản');
   const mk = matKhauTam();
-  db.run('UPDATE users SET password_hash = ?, phai_doi_mk = 1 WHERE id = ?', [await password.hashAsync(mk), u.id]);
+  // Cô cấp lại mật khẩu nghĩa là muốn người này vào được: mở khóa luôn
+  db.run('UPDATE users SET password_hash = ?, phai_doi_mk = 1, active = 1 WHERE id = ?', [await password.hashAsync(mk), u.id]);
   auth.destroyUserSessions(u.id);
   res.json({ username: u.username, mat_khau_tam: mk });
 }));

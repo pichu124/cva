@@ -12,7 +12,14 @@ window.App = {
 
   async init() {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-    window.addEventListener('hashchange', () => this.route());
+    // Màn có dữ liệu chưa lưu (bảng nhập điểm) đặt App.chanRoi = () => 'câu hỏi' | ''
+    window.addEventListener('hashchange', (e) => {
+      if (this._quayLai) { this._quayLai = false; return; }
+      const hoi = this.chanRoi && this.chanRoi();
+      if (hoi && !window.confirm(hoi)) { this._quayLai = true; location.hash = new URL(e.oldURL).hash || '#/homnay'; return; }
+      this.route();
+    });
+    window.addEventListener('beforeunload', (e) => { if (this.chanRoi && this.chanRoi()) { e.preventDefault(); e.returnValue = ''; } });
     try {
       this.me = await API.get('/api/auth/me');
       await this.batDau();
@@ -58,7 +65,7 @@ window.App = {
   },
   navPhu() {
     const out = [];
-    if (this.laBBT()) out.push({ href: '#/duyet', icon: 'shield', label: 'Duyệt bài', key: 'duyet', badge: 'choDuyet' });
+    if (this.laBBT()) out.push({ href: '#/duyet', icon: 'shield', label: this.coTheDuyet() ? 'Duyệt bài' : 'Bài chờ duyệt của tôi', key: 'duyet', badge: 'choDuyet' });
     if (this.laBBT()) out.push({ href: '#/hocsinh', icon: 'users', label: 'Học sinh', key: 'hocsinh' });
     if (this.laGV()) out.push({ href: '#/quanly', icon: 'settings', label: 'Quản lý lớp', key: 'quanly' });
     out.push({ href: '#/gioithieu', icon: 'school', label: 'Giới thiệu lớp', key: 'gioithieu' });
@@ -152,6 +159,7 @@ window.App = {
     const query = Object.fromEntries(new URLSearchParams(qs || ''));
     const name = parts[0] || 'homnay';
     const view = this.views[name] || this.views.homnay;
+    this.chanRoi = null;
     document.querySelectorAll('.overlay').forEach(o => o.remove());
     document.querySelectorAll('.fab').forEach(o => o.remove());
     document.querySelectorAll('[data-key]').forEach(a => a.classList.toggle('on', a.dataset.key === name));

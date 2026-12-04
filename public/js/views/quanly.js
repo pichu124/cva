@@ -50,19 +50,22 @@ App.views.quanly = {
     el.querySelector('[data-f1]').appendChild(form);
     el.querySelector('[data-f2]').appendChild(qr);
     el.querySelector('[data-f3]').appendChild(tb);
-    el.querySelector('[data-luu3]').onclick = () => {
-      const v = tb.giaTri();
-      luu({ push_nhac_toi: v.push_nhac_toi ? '1' : '0', push_gio_nhac: v.push_gio_nhac || '19:30',
-        push_yen_tu: v.yen_lang ? (v.push_yen_tu || '22:00') : '', push_yen_den: v.yen_lang ? (v.push_yen_den || '06:00') : '' }, 'Đã lưu cài đặt thông báo');
-    };
-    const luu = async (v, msg) => {
+    // Nút nào cũng lưu cả ba thẻ: sửa ở thẻ này rồi bấm Lưu ở thẻ kia không bị mất
+    const luu = async (msg) => {
+      const v2 = qr.giaTri();
+      const v3 = tb.giaTri();
+      const v = {
+        ...form.giaTri(),
+        tuyen_duong_cong_khai: v2.tuyen_duong_cong_khai ? '1' : '0', phe_binh_cong_khai: v2.phe_binh_cong_khai ? '1' : '0', can_duyet: v2.can_duyet ? '1' : '0',
+        push_nhac_toi: v3.push_nhac_toi ? '1' : '0', push_gio_nhac: v3.push_gio_nhac || '19:30',
+        push_yen_tu: v3.yen_lang ? (v3.push_yen_tu || '22:00') : '', push_yen_den: v3.yen_lang ? (v3.push_yen_den || '06:00') : '',
+      };
+      if (!String(v.ten_lop || '').trim()) return UI.toast('Tên lớp không được để trống', true);
       try { await API.put('/api/lop/cai-dat', v); await App.taiLaiLop(); UI.toast(msg); App.taiLai(); } catch (e) { UI.loi(e); }
     };
-    el.querySelector('[data-luu1]').onclick = () => luu(form.giaTri(), 'Đã lưu thông tin lớp');
-    el.querySelector('[data-luu2]').onclick = () => {
-      const v = qr.giaTri();
-      luu({ tuyen_duong_cong_khai: v.tuyen_duong_cong_khai ? '1' : '0', phe_binh_cong_khai: v.phe_binh_cong_khai ? '1' : '0', can_duyet: v.can_duyet ? '1' : '0' }, 'Đã lưu cài đặt');
-    };
+    el.querySelector('[data-luu1]').onclick = () => luu('Đã lưu');
+    el.querySelector('[data-luu2]').onclick = () => luu('Đã lưu');
+    el.querySelector('[data-luu3]').onclick = () => luu('Đã lưu');
   },
 
   // ---------- Học sinh ----------
@@ -81,7 +84,8 @@ App.views.quanly = {
     el.querySelector('[data-them]').onclick = async () => {
       try {
         const r = await API.post('/api/hocsinh', { danh_sach: el.querySelector('[data-ds]').value });
-        UI.toast(`Đã thêm ${r.them} học sinh`);
+        UI.toast(`Đã thêm ${r.them} học sinh` + (r.trung.length ? `. Bỏ qua ${r.trung.length} tên đã có trong lớp: ${r.trung.slice(0, 5).join(', ')}${r.trung.length > 5 ? '…' : ''}` : '')
+          + (r.them ? '. Kiểm tra lại cột "Tên gọi" của các bạn trùng tên.' : ''));
         await App.taiLaiLop(); App.taiLai();
       } catch (e) { UI.loi(e); }
     };
@@ -93,14 +97,18 @@ App.views.quanly = {
           { name: 'ho_ten', label: 'Họ và tên', required: true, value: h.ho_ten },
           { name: 'ten_goi', label: 'Tên gọi trong lớp', required: true, value: h.ten_goi, hint: 'Tên hiện trên các danh sách tuyên dương / phê bình.', row: true },
           { name: 'stt', label: 'Số thứ tự', type: 'number', value: h.stt, row: true },
-          { name: 'ghi_chu', label: 'Ghi chú', value: h.ghi_chu },
+          { name: 'ghi_chu', label: 'Ghi chú riêng của cô', value: h.ghi_chu, hint: 'Chỉ cô thấy — ban cán sự, phụ huynh, học sinh không thấy.' },
         ],
         extraFoot: '<button class="btn danger" type="button" data-an style="margin-right:auto">Chuyển lớp / thôi học</button>',
         onSubmit: async (v) => { await API.put(`/api/hocsinh/${h.id}`, v); UI.toast('Đã lưu'); await App.taiLaiLop(); App.taiLai(); },
       });
       m.foot.querySelector('[data-an]').onclick = async () => {
-        if (!await UI.confirm(`Ẩn ${h.ho_ten} khỏi danh sách lớp? Dữ liệu cũ vẫn được giữ.`, { ok: 'Ẩn khỏi lớp', danger: true })) return;
-        try { await API.del(`/api/hocsinh/${h.id}`); m.close(); UI.toast('Đã ẩn'); await App.taiLaiLop(); App.taiLai(); } catch (e) { UI.loi(e); }
+        if (!await UI.confirm(`Ẩn ${h.ho_ten} khỏi danh sách lớp? Dữ liệu cũ vẫn được giữ. Tài khoản phụ huynh / học sinh chỉ gắn với em này sẽ bị khóa.`, { ok: 'Ẩn khỏi lớp', danger: true })) return;
+        try {
+          const r = await API.del(`/api/hocsinh/${h.id}`); m.close();
+          UI.toast(r.khoa_tai_khoan ? `Đã ẩn và khóa ${r.khoa_tai_khoan} tài khoản` : 'Đã ẩn');
+          await App.taiLaiLop(); App.taiLai();
+        } catch (e) { UI.loi(e); }
       };
     });
   },
@@ -119,21 +127,38 @@ App.views.quanly = {
           <button class="btn" data-hl="hocsinh">${UI.icon('user', 16)} Tạo cho mọi học sinh chưa có</button>
           <button class="btn" data-mot>${UI.icon('plus', 16)} Tạo một tài khoản</button>
         </div></div>
+      ${ds.length > 8 ? `<input type="search" data-tim placeholder="Tìm theo tên học sinh, họ tên, tên đăng nhập…" style="width:100%;padding:10px 13px;border-radius:12px;border:1px solid var(--line-strong);background:var(--surface);margin-top:12px">` : ''}
       ${nhom.map(v => { const list = ds.filter(u => u.vai_tro === v); return list.length ? `<div class="section"><div class="section-head"><h2>${TEN[v]}</h2><span class="count">${list.length}</span>${v === 'phuhuynh' || v === 'hocsinh' ? `<span class="muted small" style="margin-left:auto;display:inline-flex;align-items:center;gap:4px;white-space:nowrap" title="Số tài khoản đã bật thông báo trên ít nhất một máy">${UI.icon('bell', 13)} ${list.filter(u => u.so_may).length}/${list.length} bật thông báo</span>` : ''}</div>
-        <div class="card flush">${list.map(u => `<div class="list-item"><div class="avatar">${UI.esc(UI.viTat(u.ho_ten))}</div>
+        <div class="card flush">${list.map(u => `<div class="list-item" data-dong="${UI.esc(UI.boDau(`${u.ho_ten} ${u.username} ${u.hoc_sinh.map(h => h.ten_goi).join(' ')}`.toLowerCase()))}"><div class="avatar">${UI.esc(UI.viTat(u.ho_ten))}</div>
           <div class="grow"><div class="t">${UI.esc(u.ho_ten)} ${u.active ? '' : '<span class="pill bad">đã khóa</span>'} ${u.kiem_duyet ? '<span class="pill pri">kiểm duyệt</span>' : ''} ${u.so_may ? `<span class="pill good" title="Đã bật thông báo trên ${u.so_may} máy">${UI.icon('bell', 12)} ${u.so_may}</span>` : ''}</div>
             <div class="s">${UI.esc(u.username)}${u.hoc_sinh.length ? ' · ' + UI.esc(u.hoc_sinh.map(h => h.ten_goi).join(', ')) : ''}${u.phai_doi_mk ? ' · chưa đăng nhập lần đầu' : ''}</div></div>
           ${u.id !== App.me.id ? `<button class="btn sm ghost" data-tk="${u.id}">${UI.icon('settings', 15)}</button>` : '<span class="pill">Bạn</span>'}</div>`).join('')}</div></div>` : ''; }).join('')}`;
 
+    // Mật khẩu tạm chỉ hiện MỘT lần: hộp này không đóng khi chạm nhầm ra ngoài / bấm Esc,
+    // và hỏi lại trước khi đóng. Bản in là các phiếu cắt rời, mỗi gia đình một phiếu.
     const hienMatKhau = (title, rows) => {
-      UI.modal({
+      const cd = App.lop.cai_dat;
+      const tinNhan = (r) => `${r.ten}\nĐịa chỉ: ${location.origin}\nTên đăng nhập: ${r.username}\nMật khẩu tạm: ${r.mk}\n(Lần đầu đăng nhập sẽ phải đổi mật khẩu)`;
+      let daLuu = false;
+      const m = UI.modal({
         title, wide: true,
-        body: `<p class="small muted no-print" style="margin-bottom:10px">Mật khẩu tạm chỉ hiện một lần. Bấm In để phát cho phụ huynh, hoặc sao chép gửi riêng từng người.</p>
-          <table class="cred-table"><thead><tr><th>Học sinh / Họ tên</th><th>Tên đăng nhập</th><th>Mật khẩu tạm</th></tr></thead>
-          <tbody>${rows.map(r => `<tr><td>${UI.esc(r.ten)}</td><td><code>${UI.esc(r.username)}</code></td><td><code>${UI.esc(r.mk)}</code></td></tr>`).join('')}</tbody></table>
-          <p class="small" style="margin-top:12px">Địa chỉ đăng nhập: <b>${UI.esc(location.origin)}</b></p>`,
-        foot: `<button class="btn" data-cp>${UI.icon('copy', 15)} Sao chép</button><button class="btn primary" data-print>${UI.icon('print', 15)} In</button>`,
-      }).foot.querySelector('[data-cp]').onclick = () => UI.copy(rows.map(r => `${r.ten}\nĐịa chỉ: ${location.origin}\nTên đăng nhập: ${r.username}\nMật khẩu tạm: ${r.mk}`).join('\n\n'));
+        truocKhiDong: () => daLuu || UI.confirm('Cô đã in hoặc sao chép danh sách mật khẩu chưa? Đóng lại là không xem lại được nữa.', { ok: 'Đã lưu, đóng lại', danger: true }),
+        body: `<p class="small muted no-print" style="margin-bottom:10px">Mật khẩu tạm chỉ hiện một lần. Bấm <b>In</b> để in phiếu cắt rời phát cho từng gia đình, hoặc bấm ${UI.icon('copy', 13)} ở từng dòng để sao chép tin nhắn gửi riêng qua Zalo.</p>
+          <table class="cred-table no-print"><thead><tr><th>Học sinh / Họ tên</th><th>Tên đăng nhập</th><th>Mật khẩu tạm</th><th></th></tr></thead>
+          <tbody>${rows.map((r, i) => `<tr><td>${UI.esc(r.ten)}</td><td><code>${UI.esc(r.username)}</code></td><td><code>${UI.esc(r.mk)}</code></td><td><button class="btn sm ghost" data-cp1="${i}" aria-label="Sao chép">${UI.icon('copy', 14)}</button></td></tr>`).join('')}</tbody></table>
+          <p class="small no-print" style="margin-top:12px">Địa chỉ đăng nhập: <b>${UI.esc(location.origin)}</b></p>
+          <div class="phieu-in">${rows.map(r => `<div class="phieu">
+            <div class="phieu-dau"><b>${UI.esc(cd.ten_lop || 'Cổng thông tin lớp')}</b>${cd.truong ? ` · ${UI.esc(cd.truong)}` : ''}</div>
+            <div class="phieu-ten">${UI.esc(r.ten)}</div>
+            <div>Địa chỉ: <b>${UI.esc(location.origin)}</b></div>
+            <div>Tên đăng nhập: <b>${UI.esc(r.username)}</b> &nbsp; Mật khẩu tạm: <b>${UI.esc(r.mk)}</b></div>
+            <div class="phieu-hd">Mở địa chỉ trên bằng trình duyệt điện thoại → đăng nhập → đặt mật khẩu mới. Nên "Thêm vào màn hình chính" và bật thông báo để nhận tin của lớp.</div>
+          </div>`).join('')}</div>`,
+        foot: `<button class="btn" data-cp>${UI.icon('copy', 15)} Sao chép tất cả</button><button class="btn primary" data-in-phieu>${UI.icon("print", 15)} In phiếu</button>`,
+      });
+      m.foot.querySelector('[data-cp]').onclick = () => { daLuu = true; UI.copy(rows.map(tinNhan).join('\n\n')); };
+      m.foot.querySelector("[data-in-phieu]").onclick = () => { daLuu = true; window.print(); };
+      m.body.querySelectorAll('[data-cp1]').forEach(b => b.onclick = () => UI.copy(tinNhan(rows[Number(b.dataset.cp1)])));
     };
 
     el.querySelectorAll('[data-hl]').forEach(b => b.onclick = async () => {
@@ -159,7 +184,13 @@ App.views.quanly = {
       } catch (e) { UI.loi(e); }
     };
 
-    el.querySelector('[data-mot]').onclick = () => UI.formModal({
+    const tim = el.querySelector('[data-tim]');
+    if (tim) tim.oninput = () => {
+      const k = UI.boDau(tim.value.trim().toLowerCase());
+      el.querySelectorAll('[data-dong]').forEach(d => { d.style.display = !k || d.dataset.dong.includes(k) ? '' : 'none'; });
+    };
+
+    el.querySelector('[data-mot]').onclick = () => { const mm = UI.formModal({
       title: 'Tạo tài khoản',
       fields: [
         { name: 'ho_ten', label: 'Họ tên', required: true },
@@ -177,21 +208,38 @@ App.views.quanly = {
         this.taikhoan(el);
       },
     });
+    // Ô "kiểm duyệt" chỉ có nghĩa với ban cán sự
+    const vt = mm.body.querySelector('[name=vai_tro]');
+    const kd = mm.body.querySelector('[name=kiem_duyet]').closest('label');
+    const doiVt = () => { kd.style.display = vt.value === 'bcs' ? '' : 'none'; };
+    vt.onchange = doiVt; doiVt();
+    };
 
     el.querySelectorAll('[data-tk]').forEach(b => b.onclick = () => {
       const u = ds.find(x => x.id === Number(b.dataset.tk));
       const fields = [{ name: 'ho_ten', label: 'Họ tên', required: true, value: u.ho_ten }];
       if (u.vai_tro === 'bcs') fields.push({ name: 'kiem_duyet', label: 'Có quyền kiểm duyệt bài', type: 'checkbox', value: u.kiem_duyet });
       fields.push({ name: 'active', label: 'Tài khoản đang hoạt động (bỏ chọn để khóa)', type: 'checkbox', value: u.active });
-      fields.push({ name: 'hoc_sinh', label: 'Gắn với học sinh', type: 'students', students: App.lop.hoc_sinh || [], value: u.hoc_sinh.map(h => h.id) });
+      // Em đang gắn đứng đầu danh sách, đỡ phải cuộn tìm
+      const dang = new Set(u.hoc_sinh.map(h => h.id));
+      const dsHs = [...(App.lop.hoc_sinh || [])].sort((a, b) => dang.has(b.id) - dang.has(a.id));
+      fields.push({ name: 'hoc_sinh', label: 'Gắn với học sinh (xem được phê bình, điểm của em được chọn)', type: 'students', students: dsHs, value: [...dang] });
       const m = UI.formModal({
         title: `Tài khoản ${u.username}`,
         fields,
         extraFoot: '<button class="btn" type="button" data-reset style="margin-right:auto">Cấp lại mật khẩu</button>',
-        onSubmit: async (v) => { await API.put(`/api/taikhoan/${u.id}`, v); UI.toast('Đã lưu'); this.taikhoan(el); },
+        onSubmit: async (v) => {
+          const moi = new Set(v.hoc_sinh);
+          const doi = moi.size !== dang.size || [...moi].some(id => !dang.has(id));
+          if (doi && (u.vai_tro === 'phuhuynh' || u.vai_tro === 'hocsinh')) {
+            const ten = (App.lop.hoc_sinh || []).filter(h => moi.has(h.id)).map(h => h.ten_goi).join(', ') || '(không em nào)';
+            if (!await UI.confirm(`Sau khi lưu, ${u.ho_ten} sẽ xem được phê bình và điểm của: ${ten}. Đúng chưa?`, { ok: 'Đúng, lưu' })) throw new Error('Chưa lưu — kiểm tra lại các em được gắn');
+          }
+          await API.put(`/api/taikhoan/${u.id}`, v); UI.toast('Đã lưu'); this.taikhoan(el);
+        },
       });
       m.foot.querySelector('[data-reset]').onclick = async () => {
-        if (!await UI.confirm(`Cấp mật khẩu tạm mới cho ${u.ho_ten}? Mật khẩu cũ sẽ không dùng được nữa.`, { ok: 'Cấp lại' })) return;
+        if (!await UI.confirm(`Cấp mật khẩu tạm mới cho ${u.ho_ten}? Mật khẩu cũ sẽ không dùng được nữa${u.active ? '' : '; tài khoản đang khóa sẽ được mở lại'}.`, { ok: 'Cấp lại' })) return;
         try {
           const r = await API.post(`/api/taikhoan/${u.id}/cap-lai-mat-khau`);
           m.close();

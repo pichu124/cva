@@ -8,7 +8,13 @@ const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 
-if (process.env.TRUST_PROXY !== '0') app.set('trust proxy', 1);
+// Chỉ tin X-Forwarded-For từ proxy chạy cùng máy (Caddy / nginx): mở cổng thẳng ra
+// Internet thì không ai giả được IP để né giới hạn đăng nhập sai.
+// TRUST_PROXY=1 khi proxy ở máy / container khác; TRUST_PROXY=0 để tắt hẳn.
+{
+  const tp = process.env.TRUST_PROXY;
+  if (tp !== '0') app.set('trust proxy', !tp ? 'loopback' : (/^\d+$/.test(tp) ? Number(tp) : tp));
+}
 app.disable('x-powered-by');
 
 app.use((req, res, next) => {
@@ -72,6 +78,8 @@ app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(path.join(__dirname, 'publi
 app.use((err, req, res, next) => {
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Dữ liệu gửi lên không hợp lệ' });
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Dữ liệu quá lớn' });
+  // Id tham chiếu không tồn tại (ví dụ môn học đã xóa): báo lỗi dễ hiểu thay vì 500
+  if (err.code === 'SQLITE_CONSTRAINT_FOREIGNKEY') return res.status(400).json({ error: 'Môn học / học sinh được chọn không còn tồn tại. Tải lại trang rồi thử lại.' });
   const status = err.status && err.status < 500 ? err.status : 500;
   if (status === 500) console.error(`[loi] ${req.method} ${req.originalUrl}`, err);
   res.status(status).json({ error: status === 500 ? 'Có lỗi xảy ra, vui lòng thử lại' : err.message });

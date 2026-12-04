@@ -86,7 +86,9 @@ window.UI = (() => {
   const loi = (e) => toast(e && e.message ? e.message : 'Có lỗi xảy ra', true);
 
   // ---- Hộp thoại ----
-  function modal({ title, body, foot, onClose, wide }) {
+  // truocKhiDong: hàm (có thể async) trả false để giữ hộp lại khi người dùng chạm nền tối,
+  // bấm Esc hoặc dấu ×. Gọi m.close() trong mã thì luôn đóng.
+  function modal({ title, body, foot, onClose, wide, truocKhiDong }) {
     const ov = document.createElement('div');
     ov.className = 'overlay';
     ov.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" ${wide ? 'style="max-width:860px"' : ''}>
@@ -99,9 +101,16 @@ window.UI = (() => {
     const footEl = ov.querySelector('.sheet-foot');
     if (footEl && foot) { if (typeof foot === 'string') footEl.innerHTML = foot; else footEl.appendChild(foot); }
     const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); if (onClose) onClose(); };
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    let dangHoi = false;
+    const thuDong = async () => {
+      if (dangHoi) return;
+      if (truocKhiDong) { dangHoi = true; try { if (await truocKhiDong() === false) return; } finally { dangHoi = false; } }
+      close();
+    };
+    const trenCung = () => [...document.querySelectorAll('.overlay')].pop() === ov;
+    const onKey = (e) => { if (e.key === 'Escape' && trenCung()) thuDong(); };
     document.addEventListener('keydown', onKey);
-    ov.addEventListener('click', (e) => { if (e.target === ov || e.target.closest('[data-close]')) close(); });
+    ov.addEventListener('click', (e) => { if (e.target === ov || e.target.closest('[data-close]')) thuDong(); });
     document.body.appendChild(ov);
     return { el: ov, body: bodyEl, foot: footEl, close };
   }
@@ -121,6 +130,21 @@ window.UI = (() => {
 
   // ---- Trình dựng biểu mẫu ----
   // fields: [{ name, label, type, required, value, options:[{value,label}], placeholder, hint, quick:[...], row }]
+  // Ô mật khẩu có nút "hiện" (con mắt) để phụ huynh kiểm tra mình gõ đúng chưa
+  function oMatKhau(name, ac) {
+    return `<div class="pw"><input type="password" name="${esc(name)}" autocomplete="${esc(ac)}" autocapitalize="none" autocorrect="off" spellcheck="false" required><button type="button" class="pw-eye" data-eye aria-label="Hiện mật khẩu">${icon('eye', 18)}</button></div>`;
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-eye]');
+    if (!b) return;
+    e.preventDefault();
+    const inp = b.parentElement.querySelector('input');
+    const hien = inp.type === 'password';
+    inp.type = hien ? 'text' : 'password';
+    b.classList.toggle('on', hien);
+    b.setAttribute('aria-label', hien ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
+  });
+
   function fieldHtml(f) {
     const req = f.required ? ' <em>*</em>' : '';
     const v = f.value ?? '';
@@ -137,6 +161,8 @@ window.UI = (() => {
         return `<div class="field" data-students="${f.name}"><span>${esc(f.label)}${req}</span>
           <input class="picker-search" type="search" placeholder="Tìm tên…" style="width:100%;padding:9px 12px;border-radius:12px;border:1px solid var(--line-strong);background:var(--surface)">
           <div class="picker"></div><div class="picker-count"></div></div>`;
+      case 'password':
+        input = oMatKhau(f.name, f.autocomplete || 'new-password'); break;
       default:
         input = `<input type="${f.type || 'text'}" name="${f.name}" value="${esc(v)}"${ph} ${f.type === 'number' ? 'step="any"' : ''} autocomplete="off">`;
     }
@@ -210,7 +236,10 @@ window.UI = (() => {
     const foot = document.createElement('div');
     foot.style.display = 'contents';
     foot.innerHTML = `${extraFoot}<button class="btn" type="button" data-close>Hủy</button><button class="btn primary" type="button" data-submit>${esc(submitText)}</button>`;
-    const m = modal({ title, body: form, foot });
+    // Đang gõ dở mà chạm nhầm ra ngoài: hỏi trước, không mất bài
+    const goc = JSON.stringify(form.giaTri());
+    const m = modal({ title, body: form, foot,
+      truocKhiDong: () => JSON.stringify(form.giaTri()) === goc || confirm('Bỏ những gì vừa nhập?', { ok: 'Bỏ', danger: true }) });
     const btn = m.foot.querySelector('[data-submit]');
     const gui = async () => {
       btn.disabled = true;
@@ -242,5 +271,5 @@ window.UI = (() => {
     }
   }
 
-  return { esc, icon, homNay, congNgay, soNgay, dd, ngayDu, thu, thuNgan, tuongDoi, luc, toast, loi, modal, confirm, buildForm, formModal, empty, boDau, viTat, copy };
+  return { esc, icon, oMatKhau, homNay, congNgay, soNgay, dd, ngayDu, thu, thuNgan, tuongDoi, luc, toast, loi, modal, confirm, buildForm, formModal, empty, boDau, viTat, copy };
 })();

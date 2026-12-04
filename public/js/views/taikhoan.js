@@ -14,7 +14,7 @@ App.views.taikhoan = {
       <div class="card"><div class="card-title" style="font-size:.95rem">${UI.icon('info', 17)} Cài lên màn hình điện thoại</div>
         <p class="small muted">iPhone: mở bằng Safari → nút Chia sẻ → “Thêm vào MH chính”. Android: mở bằng Chrome → menu ⋮ → “Thêm vào màn hình chính”. Ứng dụng sẽ mở nhanh như một app.</p></div>`;
     TB.veThe(root.querySelector('[data-tb]'));
-    root.querySelector('[data-mk]').onclick = () => App.veDoiMatKhau(false);
+    root.querySelector('[data-mk]').onclick = () => App.views.doimk.moHop();
     root.querySelector('[data-out]').onclick = () => App.dangXuat();
   },
 };

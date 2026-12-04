@@ -15,9 +15,10 @@ App.views.homnay = {
         <h2>${UI.esc(c.ho_ten)}</h2>
         <div class="stats">
           <a class="stat" href="#/nenep?hs=${c.id}"><b>${c.tuyen_duong_tuan}</b><span>Tuyên dương tuần này</span></a>
-          <a class="stat" href="#/nenep?hs=${c.id}"><b>${c.phe_binh_tuan}</b><span>Nhắc nhở tuần này</span></a>
+          <a class="stat" href="#/nenep?hs=${c.id}"><b>${c.phe_binh_tuan}</b><span>Phê bình tuần này</span></a>
           <a class="stat" href="#/baitap"><b>${c.bai_chua_xong}</b><span>Bài chưa đánh dấu xong</span></a>
-        </div></div>`).join('');
+        </div>
+        ${d.cho_duyet ? `<a href="#/duyet" class="pill" style="margin-top:10px;background:rgba(255,255,255,.2);color:#fff;border:none">${UI.icon('shield', 13)} ${d.cho_duyet} bài chờ duyệt</a>` : ''}</div>`).join('');
     } else {
       hero = `<div class="hero"><p>${chao},</p><h2>${UI.esc(me.vai_tro === 'gvcn' ? me.ho_ten : tenGoi)} 👋</h2>
         <p style="margin-top:4px">${App.laBBT() ? 'Hôm nay lớp mình có gì mới? Bấm “Đăng mới” để cập nhật cho phụ huynh.' : ''}</p>
@@ -63,7 +64,8 @@ App.views.homnay = {
         ${d.han_nop_sap_toi.length ? `<div class="card"><div class="card-title" style="font-size:.95rem">${UI.icon('book', 18)} Hạn nộp trong 7 ngày <a class="small" href="#/baitap" style="margin-left:auto">Tất cả</a></div>${d.han_nop_sap_toi.map(b => Mau.baiTap(b, { congCu: false })).join('')}</div>` : ''}
       </div>` : ''}
 
-      ${coNoiDung ? `<div class="center no-print" style="margin-top:18px"><button class="btn" data-copy>${UI.icon('copy', 16)} Sao chép tóm tắt ngày (gửi Zalo)</button></div>` : ''}
+      ${coNoiDung && App.laBBT() ? `<div class="center no-print" style="margin-top:18px"><button class="btn" data-copy>${UI.icon('copy', 16)} Sao chép tóm tắt ngày (gửi Zalo)</button>
+        <p class="muted small" style="margin-top:6px">Chỉ chép bài đã đăng; phê bình đang để riêng tư thì chỉ ghi số lượt, không ghi tên.</p></div>` : ''}
     `;
 
     const di = (n) => { location.hash = n === UI.homNay() ? '#/homnay' : `#/homnay?ngay=${n}`; };

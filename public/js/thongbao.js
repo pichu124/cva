@@ -3,6 +3,8 @@ window.TB = {
   daBat: false,          // máy chủ xác nhận máy này đang nhận thông báo của tài khoản hiện tại
   _dongBo: null,
 
+  // Trình duyệt nhúng trong Zalo: không cài app, không nhận thông báo được
+  laTrongZalo() { return /Zalo/i.test(navigator.userAgent); },
   laIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); },
   laAppDaCai() { return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; },
   coHoTro() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; },

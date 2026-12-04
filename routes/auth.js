@@ -39,7 +39,9 @@ function thongTinToi(u) {
 
 router.get('/trang-thai', (req, res) => {
   const soTk = db.get('SELECT COUNT(*) AS n FROM users').n;
-  res.json({ canThietLap: soTk === 0 });
+  const cd = db.caiDat();
+  // Tên lớp / trường hiện ở màn đăng nhập để phụ huynh biết mình mở đúng trang
+  res.json({ canThietLap: soTk === 0, ten_lop: cd.ten_lop || '', truong: cd.truong || '' });
 });
 
 // Lần chạy đầu: chưa có tài khoản nào thì cho tạo tài khoản giáo viên chủ nhiệm.
@@ -66,12 +68,15 @@ router.post('/login', wrap(async (req, res) => {
   const matKhau = String((req.body || {}).mat_khau || '');
   const key = `${req.ip}|${username.toLowerCase()}`;
   if (biKhoa(key)) return res.status(429).json({ error: 'Sai quá nhiều lần. Vui lòng thử lại sau 15 phút.' });
-  const u = db.get('SELECT * FROM users WHERE username = ?', [username]);
-  const ok = u && u.active && await password.verifyAsync(matKhau, u.password_hash);
-  if (!ok) {
+  // Tên đăng nhập không phân biệt hoa thường (điện thoại hay tự viết hoa chữ đầu)
+  const u = db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE ORDER BY username = ? DESC LIMIT 1', [username, username]);
+  const dungMk = u && await password.verifyAsync(matKhau, u.password_hash);
+  if (!dungMk) {
     ghiSai(key);
-    return res.status(401).json({ error: 'Sai tên đăng nhập hoặc mật khẩu' });
+    return res.status(401).json({ error: 'Sai tên đăng nhập hoặc mật khẩu. Mật khẩu phân biệt chữ hoa, chữ thường.' });
   }
+  // Chỉ nói "bị khóa" khi đã đúng mật khẩu, để không ai dò được tài khoản nào tồn tại
+  if (!u.active) return res.status(403).json({ error: 'Tài khoản này đã bị khóa. Vui lòng liên hệ cô chủ nhiệm.' });
   lanSai.delete(key);
   const token = auth.createSession(u.id);
   res.setHeader('Set-Cookie', auth.sessionCookie(req, token));

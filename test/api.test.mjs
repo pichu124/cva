@@ -252,3 +252,84 @@ test('tài khoản phụ huynh thứ hai: mỗi gia đình một tài khoản, a
   // Phụ huynh không gọi được
   assert.equal((await (await dangNhap('phuhuynh')).post('/api/taikhoan/thu-hai')).status, 403);
 });
+
+test('bạn kiểm duyệt sửa được bài ban cán sự, không đụng được bài của cô', async () => {
+  const gv = await dangNhap('cochunhiem');
+  const kd = await dangNhap('kiemduyet');
+  const bcs = await dangNhap('phutrach');
+  const cuaCo = (await gv.post('/api/bangtin', { tieu_de: 'Họp phụ huynh' })).data;
+  assert.equal((await kd.put(`/api/bangtin/${cuaCo.id}`, { tieu_de: 'HỦY họp' })).status, 403);
+  assert.equal((await kd.del(`/api/bangtin/${cuaCo.id}`)).status, 403);
+  const hs = (await gv.get('/api/hocsinh')).data;
+  const pb = (await gv.post('/api/ghinhan', { loai: 'phe_binh', ly_do: 'x', hoc_sinh: [hs[0].id] })).data;
+  assert.equal((await kd.put(`/api/ghinhan/${pb.id}`, { hoc_sinh: [hs[1].id] })).status, 403, 'không đổi tên em trong phê bình của cô');
+  const cuaBan = (await bcs.post('/api/bangtin', { tieu_de: 'Tin của bạn phụ trách' })).data;
+  assert.equal(cuaBan.vai_tro_nguoi_tao, 'bcs');
+  assert.equal((await kd.put(`/api/bangtin/${cuaBan.id}`, { tieu_de: 'Đã sửa chính tả' })).status, 200);
+  // Chỉ cô ghim được bài
+  assert.equal((await bcs.post('/api/bangtin', { tieu_de: 'Ghim thử', ghim: true })).data.ghim, 0);
+});
+
+test('ghi chú riêng của cô về học sinh không gửi cho ban cán sự', async () => {
+  const gv = await dangNhap('cochunhiem');
+  const bcs = await dangNhap('phutrach');
+  const h = (await gv.get('/api/hocsinh')).data[0];
+  await gv.put(`/api/hocsinh/${h.id}`, { ghi_chu: 'Hoàn cảnh riêng' });
+  assert.equal((await gv.get('/api/hocsinh')).data[0].ghi_chu, 'Hoàn cảnh riêng');
+  assert.equal('ghi_chu' in (await bcs.get('/api/hocsinh')).data[0], false);
+  await gv.put(`/api/hocsinh/${h.id}`, { ghi_chu: '' });
+});
+
+test('dán danh sách từ Excel (có cột STT, ngày sinh) và dán lại không nhân đôi', async () => {
+  const gv = await dangNhap('cochunhiem');
+  const r = await gv.post('/api/hocsinh', { danh_sach: '1\tHồ Thị Excel\t12/03/2010\r\n2\tPhan Văn Bảng\r\n' });
+  assert.equal(r.data.them, 2);
+  const ds = (await gv.get('/api/hocsinh')).data;
+  const e = ds.find(h => h.ho_ten === 'Hồ Thị Excel');
+  assert.ok(e, 'họ tên không dính số thứ tự / ngày sinh');
+  assert.equal(e.ten_goi, 'Excel');
+  const lai = await gv.post('/api/hocsinh', { danh_sach: 'Hồ Thị Excel\nPhan Văn Bảng' });
+  assert.equal(lai.data.them, 0);
+  assert.deepEqual(lai.data.trung, ['Hồ Thị Excel', 'Phan Văn Bảng']);
+});
+
+test('học sinh thôi học: khóa tài khoản chỉ gắn với em; tài khoản khóa được báo rõ; cấp lại mật khẩu mở khóa', async () => {
+  const gv = await dangNhap('cochunhiem');
+  await gv.post('/api/hocsinh', { danh_sach: 'Kiều Văn Chuyển' });
+  const h = (await gv.get('/api/hocsinh')).data.find(x => x.ho_ten === 'Kiều Văn Chuyển');
+  const tk = (await gv.post('/api/taikhoan', { ho_ten: 'Mẹ Chuyển', vai_tro: 'phuhuynh', hoc_sinh: [h.id] })).data;
+  const ph = await dangNhap(tk.username, tk.mat_khau_tam);
+  const r = await gv.del(`/api/hocsinh/${h.id}`);
+  assert.equal(r.data.khoa_tai_khoan, 1);
+  assert.equal((await ph.get('/api/auth/me')).status, 401, 'phiên cũ hết hiệu lực');
+  const dn = (mk) => fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: tk.username, mat_khau: mk }) });
+  assert.equal((await dn(tk.mat_khau_tam)).status, 403, 'đúng mật khẩu nhưng bị khóa: báo khóa');
+  assert.equal((await dn('sai-mat-khau')).status, 401, 'sai mật khẩu vẫn chỉ báo sai, không lộ tình trạng khóa');
+  const moi = (await gv.post(`/api/taikhoan/${tk.id}/cap-lai-mat-khau`)).data;
+  assert.equal((await dn(moi.mat_khau_tam)).status, 200);
+  // Tên đăng nhập không phân biệt hoa thường
+  assert.equal((await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: tk.username.toUpperCase(), mat_khau: moi.mat_khau_tam }) })).status, 200);
+});
+
+test('phê bình riêng tư: lượt của cả lớp không đẩy mất lịch sử của con, lật ngày không lộ ngày của bạn khác', async () => {
+  const gv = await dangNhap('cochunhiem');
+  const ph = await dangNhap('phuhuynh');
+  await gv.put('/api/lop/cai-dat', { phe_binh_cong_khai: '0' });
+  const con = ph.me.hoc_sinh[0].id;
+  const ban = (await gv.get('/api/hocsinh')).data.find(h => h.id !== con).id;
+  const cua = (await gv.post('/api/ghinhan', { loai: 'phe_binh', ly_do: 'Của con', ngay: '2020-01-05', hoc_sinh: [con] })).data;
+  for (let i = 0; i < 205; i++) await gv.post('/api/ghinhan', { loai: 'phe_binh', ly_do: `Bạn khác ${i}`, ngay: '2020-02-01', hoc_sinh: [ban] });
+  assert.ok((await ph.get('/api/ghinhan?loai=phe_binh')).data.some(g => g.id === cua.id));
+  // Ngày 2020-02-01 chỉ có phê bình của bạn khác: phụ huynh lật từ ngày sau không thấy ngày đó
+  const hn = (await ph.get('/api/homnay?ngay=2020-02-02')).data;
+  assert.notEqual(hn.ngay_truoc, '2020-02-01');
+});
+
+test('lỗi dữ liệu trả 400 thay vì 500; đánh dấu đã đọc tất cả', async () => {
+  const gv = await dangNhap('cochunhiem');
+  assert.equal((await gv.post('/api/baitap', { noi_dung: 'x', mon_id: 99999 })).status, 400);
+  assert.equal((await gv.get('/api/bangtin?trang=1e309')).status, 200);
+  const ph = await dangNhap('phuhuynh2');
+  assert.equal((await ph.post('/api/bangtin/da-doc-het')).status, 200);
+  assert.equal((await ph.get('/api/bangtin/chua-doc')).data.chua_doc, 0);
+});

@@ -29,11 +29,26 @@ function congKhai(loai) {
   return loai === 'tuyen_duong' ? cd.tuyen_duong_cong_khai === '1' : cd.phe_binh_cong_khai === '1';
 }
 
+// Điều kiện SQL "người này được thấy lượt ghi nhận g": lọc NGAY TRONG CÂU TRUY VẤN,
+// trước LIMIT, để lượt của cả lớp không đẩy mất lịch sử của con mình, và để
+// nút lật ngày không để lộ ngày có phê bình riêng của bạn khác.
+function dieuKienXem(u, a = 'g') {
+  if (laBanBienTap(u)) return { sql: '1=1', params: [] };
+  const cd = db.caiDat();
+  const con = hocSinhCuaToi(u);
+  const phan = [];
+  if (cd.tuyen_duong_cong_khai === '1') phan.push(`${a}.loai = 'tuyen_duong'`);
+  if (cd.phe_binh_cong_khai === '1') phan.push(`${a}.loai = 'phe_binh'`);
+  if (con.length) phan.push(`EXISTS (SELECT 1 FROM ghinhan_hs x WHERE x.ghinhan_id = ${a}.id AND x.hocsinh_id IN (${con.map(() => '?').join(',')}))`);
+  return { sql: phan.length ? `(${phan.join(' OR ')})` : '0', params: con };
+}
+
 // Lấy danh sách và áp quy tắc riêng tư cho người xem
 function layDanhSach(u, { where = [], params = [], limit = 200 } = {}) {
-  const w = [locTrangThai(u, 'g'), ...where];
+  const xem = dieuKienXem(u, 'g');
+  const w = [locTrangThai(u, 'g'), xem.sql, ...where];
   const rows = db.all(`SELECT g.*, ${COT_NGUOI_TAO} FROM ghinhan g WHERE ${w.join(' AND ')}
-    ORDER BY g.ngay DESC, g.id DESC LIMIT ?`, [...params, limit]);
+    ORDER BY g.ngay DESC, g.id DESC LIMIT ?`, [...xem.params, ...params, limit]);
   if (!rows.length) return rows;
   const hs = db.all(`SELECT gh.ghinhan_id, h.id, h.ten_goi, h.stt FROM ghinhan_hs gh JOIN hocsinh h ON h.id = gh.hocsinh_id
     WHERE gh.ghinhan_id IN (${rows.map(() => '?').join(',')}) ORDER BY h.stt, h.ten_goi`, rows.map(r => r.id));
@@ -47,13 +62,15 @@ function layDanhSach(u, { where = [], params = [], limit = 200 } = {}) {
   const out = [];
   for (const r of rows) {
     const ds = nhom.get(r.id) || [];
-    if (noiBo || congKhai(r.loai)) {
-      out.push({ ...r, hoc_sinh: ds, so_ban_khac: 0 });
+    if (noiBo) { out.push({ ...r, hoc_sinh: ds, so_ban_khac: 0 }); continue; }
+    // Ghi chú là ghi chú nội bộ của cô / ban cán sự: không gửi cho phụ huynh, học sinh
+    if (congKhai(r.loai)) {
+      out.push({ ...r, ghi_chu: '', hoc_sinh: ds, so_ban_khac: 0 });
       continue;
     }
     const cuaMinh = ds.filter(h => cuaToi.includes(h.id));
     if (!cuaMinh.length) continue;
-    out.push({ ...r, hoc_sinh: cuaMinh, so_ban_khac: ds.length - cuaMinh.length });
+    out.push({ ...r, ghi_chu: '', hoc_sinh: cuaMinh, so_ban_khac: ds.length - cuaMinh.length });
   }
   return out;
 }
@@ -143,3 +160,4 @@ ganRoutesChung(router, 'ghinhan');
 
 module.exports = router;
 module.exports.layDanhSach = layDanhSach;
+module.exports.dieuKienXem = dieuKienXem;
