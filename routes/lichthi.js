@@ -6,6 +6,7 @@ const { chiBanBienTap, trangThaiMoi, HttpError } = require('../lib/quyen');
 const { lamSach } = require('../lib/kiemtra');
 const { locTrangThai, layHoac404, kiemQuyenSua, ganRoutesChung, COT_NGUOI_TAO } = require('../lib/noidung');
 
+const day = require('../lib/day');
 const router = express.Router();
 
 const LOAI = ['kt_thuong_xuyen', 'giua_ky', 'cuoi_ky', 'thi_thu', 'khac'];
@@ -39,6 +40,7 @@ router.post('/lichthi', chiBanBienTap, (req, res) => {
   const r = db.run(`INSERT INTO lichthi (ngay, mon_id, loai, gio, phong, noi_dung, ghi_chu, trang_thai, nguoi_tao)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   [v.ngay, v.mon_id, v.loai || 'kt_thuong_xuyen', v.gio, v.phong, v.noi_dung, v.ghi_chu, trangThaiMoi(req.user), req.user.id]);
+  day.sauKhiLuu('lichthi', r.lastInsertRowid, null, trangThaiMoi(req.user), req.user.id);
   res.json(layDanhSach(req.user, 'l.id = ?', [r.lastInsertRowid])[0]);
 });
 
@@ -48,6 +50,7 @@ router.put('/lichthi/:id', chiBanBienTap, (req, res) => {
   const v = { ...cu, ...lamSach(req.body, TRUONG, { partial: true }) };
   db.run(`UPDATE lichthi SET ngay=?, mon_id=?, loai=?, gio=?, phong=?, noi_dung=?, ghi_chu=?, trang_thai=?, sua_luc=datetime('now') WHERE id=?`,
     [v.ngay, v.mon_id, v.loai, v.gio, v.phong, v.noi_dung, v.ghi_chu, trangThaiMoi(req.user), cu.id]);
+  day.sauKhiLuu('lichthi', cu.id, cu, trangThaiMoi(req.user), req.user.id);
   res.json(layDanhSach(req.user, 'l.id = ?', [cu.id])[0]);
 });
 

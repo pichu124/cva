@@ -18,6 +18,7 @@ quen thuộc đó và bổ sung những thứ một tài liệu chung không là
 | — | **Kết quả học tập**: điểm TX / GK / CK, tự tính ĐTB môn theo Thông tư 22, nhận xét của GVCN — chỉ phụ huynh/học sinh đó xem được |
 | "Phụ trách chính" và "Kiểm duyệt" | Vai trò **Ban cán sự** đăng bài, **Kiểm duyệt** duyệt bài trước khi phụ huynh thấy |
 | Gửi link Docs vào Zalo | Nút **"Sao chép tóm tắt ngày"** ra đoạn văn bản dán thẳng vào nhóm Zalo |
+| Phụ huynh phải tự mở ra xem | **Thông báo đẩy** hiện lên điện thoại khi có tin mới; buổi tối nhắc bài phải nộp, bài kiểm tra ngày mai |
 
 ## Vai trò và quyền
 
@@ -36,6 +37,24 @@ Quyền riêng tư (cô đổi được ở *Quản lý lớp → Thông tin & c
 - **Tuyên dương**: mặc định cả lớp cùng thấy, để lan tỏa.
 - **Kết quả học tập**: luôn riêng tư, không có tùy chọn công khai.
 - Bảng **thống kê** số lượt tuyên dương / phê bình theo học sinh chỉ ban biên tập thấy.
+
+## Thông báo đẩy
+
+Mỗi người bật ở *Tài khoản → Thông báo trên điện thoại* (hoặc dải mời ở trang Hôm nay).
+
+| Khi nào | Ai nhận |
+|---|---|
+| Đăng (hoặc duyệt) bảng tin, bài tập, lịch kiểm tra | Cả lớp, trừ người đăng / người duyệt |
+| Tuyên dương, phê bình có tên một em | **Chỉ gia đình em đó**. Phê bình không ghi lý do trên màn hình khóa |
+| Bài mới chờ duyệt | Cô chủ nhiệm và người kiểm duyệt |
+| Buổi tối (mặc định 19:30) | Phụ huynh, học sinh: bài phải nộp và bài kiểm tra ngày mai (bỏ bài con đã đánh dấu xong) |
+
+- Bài chờ duyệt không báo cho phụ huynh; một bài chỉ báo một lần, kể cả khi sửa rồi duyệt lại.
+- **Giờ yên lặng** (mặc định 22:00 – 06:00): tin đăng lúc khuya được giữ tới sáng, nhiều tin gộp thành một thông báo.
+- Đăng xuất là máy đó thôi nhận. Phiên đăng nhập hết hạn thì máy chỉ nhận một lời nhắc "đăng nhập lại", không nhận nội dung. Tài khoản bị khóa không nhận gì.
+- *Quản lý lớp → Tài khoản* cho biết bao nhiêu phụ huynh đã bật, để cô biết còn ai cần nhắn qua Zalo.
+- Cần chạy trên **https** (có tên miền). Android: Chrome. iPhone: iOS 16.4 trở lên **và** phải "Thêm vào MH chính" rồi mở app từ biểu tượng (app có sẵn trang hướng dẫn từng bước).
+- Không tốn phí: gửi qua dịch vụ đẩy có sẵn của Google / Apple / Mozilla. Khóa VAPID tự sinh lần đầu và lưu trong cơ sở dữ liệu (nằm trong bản sao lưu).
 
 ## Chạy thử
 
@@ -80,6 +99,8 @@ Quên mật khẩu GVCN: `npm run tao-gvcn -- <tên đăng nhập>` in ra mật 
 | `FORCE_HTTPS` | — | `1` để tự chuyển sang https |
 | `TRUST_PROXY` | bật | `0` nếu không chạy sau nginx / Caddy / Cloudflare |
 | `BACKUP_DIR` | `./backups` | Nơi `npm run backup` lưu bản sao (giữ 30 bản) |
+| `PUBLIC_URL` | — | Địa chỉ web của app, ví dụ `https://10anh1.example.edu.vn` — khai với dịch vụ đẩy làm địa chỉ liên hệ |
+| `VAPID_SUBJECT` | — | Thay cho `PUBLIC_URL` nếu muốn khai email: `mailto:co@example.com` |
 
 ### Triển khai
 
@@ -102,7 +123,8 @@ npm test
 Bộ kiểm thử canh những điều quan trọng nhất: chưa đăng nhập không đọc được gì; phụ huynh
 không đăng được bài, không thấy bài chờ duyệt; **phụ huynh chỉ thấy phê bình và điểm của con
 mình**; ban cán sự không xem được điểm, không sửa được bài người khác; luồng duyệt; công thức
-ĐTB; tài khoản mật khẩu tạm buộc đổi mật khẩu.
+ĐTB; tài khoản mật khẩu tạm buộc đổi mật khẩu; thông báo đẩy đến đúng người (phê bình chỉ tới gia
+đình em đó, không lộ lý do; bài chờ duyệt không tới phụ huynh), giờ yên lặng, nhắc tối, máy hết phiên.
 
 ## Cấu trúc mã
 
@@ -110,7 +132,8 @@ mình**; ban cán sự không xem được điểm, không sửa được bài n
 server.js            Máy chủ Express: bảo mật, định tuyến, xử lý lỗi
 lib/                 db (SQLite), auth (phiên cookie), password (scrypt), quyen (phân quyền), ...
 lib/schema.sql       Cấu trúc dữ liệu (chỉ CREATE IF NOT EXISTS — không mất dữ liệu khi nâng cấp)
-routes/              Mỗi tính năng một tệp: bangtin, ghinhan, baitap, lichthi, ketqua, homnay, lop, auth
+routes/              Mỗi tính năng một tệp: bangtin, ghinhan, baitap, lichthi, ketqua, homnay, lop, auth, thongbao
+lib/day.js           Thông báo đẩy: ai nhận gì, giờ yên lặng, nhắc tối, hàng đợi gửi
 public/              Giao diện một trang (JS thuần, không cần build), PWA
 public/js/views/     Mỗi màn hình một tệp
 data/seed.js         Dữ liệu mẫu

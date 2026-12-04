@@ -22,6 +22,10 @@ const CAI_DAT_SUA_DUOC = {
   phe_binh_cong_khai: { type: 'enum', values: ['0', '1'] },
   tuyen_duong_cong_khai: { type: 'enum', values: ['0', '1'] },
   can_duyet: { type: 'enum', values: ['0', '1'] },
+  push_yen_tu: { type: 'time', label: 'giờ bắt đầu yên lặng' },
+  push_yen_den: { type: 'time', label: 'giờ kết thúc yên lặng' },
+  push_nhac_toi: { type: 'enum', values: ['0', '1'] },
+  push_gio_nhac: { type: 'time', label: 'giờ nhắc' },
 };
 
 // Thông tin chung của lớp mà ai đăng nhập cũng cần
@@ -168,7 +172,8 @@ function tenDangNhapMoi(goc) {
 }
 
 router.get('/taikhoan', chiGV, (req, res) => {
-  const ds = db.all('SELECT id, username, ho_ten, vai_tro, kiem_duyet, active, phai_doi_mk, tao_luc FROM users ORDER BY vai_tro, ho_ten');
+  const ds = db.all(`SELECT id, username, ho_ten, vai_tro, kiem_duyet, active, phai_doi_mk, tao_luc,
+      (SELECT COUNT(*) FROM push_dangky p WHERE p.user_id = users.id) AS so_may FROM users ORDER BY vai_tro, ho_ten`);
   const lk = db.all('SELECT l.user_id, h.id, h.ten_goi FROM lienket l JOIN hocsinh h ON h.id = l.hocsinh_id');
   for (const u of ds) u.hoc_sinh = lk.filter(x => x.user_id === u.id).map(x => ({ id: x.id, ten_goi: x.ten_goi }));
   res.json(ds);

@@ -47,6 +47,7 @@ app.use('/api', require('./routes/ghinhan'));
 app.use('/api', require('./routes/baitap'));
 app.use('/api', require('./routes/lichthi'));
 app.use('/api', require('./routes/ketqua'));
+app.use('/api', require('./routes/thongbao'));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Không có đường dẫn này' }));
 
@@ -69,6 +70,7 @@ app.use((err, req, res, next) => {
 });
 
 if (require.main === module) {
+  require('./lib/day').batDau();   // đồng hồ gửi thông báo: hàng đợi + nhắc việc buổi tối
   app.listen(PORT, HOST, () => {
     const n = db.get('SELECT COUNT(*) AS n FROM users').n;
     console.log(`Cổng thông tin lớp đang chạy: http://localhost:${PORT}`);

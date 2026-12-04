@@ -6,6 +6,7 @@ const { laBanBienTap, chiBanBienTap, trangThaiMoi, hocSinhCuaToi, HttpError } = 
 const { lamSach } = require('../lib/kiemtra');
 const { locTrangThai, layHoac404, kiemQuyenSua, ganRoutesChung, COT_NGUOI_TAO } = require('../lib/noidung');
 
+const day = require('../lib/day');
 const router = express.Router();
 
 const TRUONG = {
@@ -61,6 +62,7 @@ router.post('/baitap', chiBanBienTap, (req, res) => {
   const r = db.run(`INSERT INTO baitap (ngay, mon_id, boi_canh, noi_dung, han_nop, gio_han, ghi_chu, trang_thai, nguoi_tao)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   [v.ngay || homNay(), v.mon_id, v.boi_canh, v.noi_dung, v.han_nop, v.gio_han, v.ghi_chu, trangThaiMoi(req.user), req.user.id]);
+  day.sauKhiLuu('baitap', r.lastInsertRowid, null, trangThaiMoi(req.user), req.user.id);
   res.json(layDanhSach(req.user, 'b.id = ?', [r.lastInsertRowid])[0]);
 });
 
@@ -71,6 +73,7 @@ router.put('/baitap/:id', chiBanBienTap, (req, res) => {
   if (!v.ngay) v.ngay = cu.ngay;
   db.run(`UPDATE baitap SET ngay=?, mon_id=?, boi_canh=?, noi_dung=?, han_nop=?, gio_han=?, ghi_chu=?, trang_thai=?, sua_luc=datetime('now') WHERE id=?`,
     [v.ngay, v.mon_id, v.boi_canh, v.noi_dung, v.han_nop, v.gio_han, v.ghi_chu, trangThaiMoi(req.user), cu.id]);
+  day.sauKhiLuu('baitap', cu.id, cu, trangThaiMoi(req.user), req.user.id);
   res.json(layDanhSach(req.user, 'b.id = ?', [cu.id])[0]);
 });
 

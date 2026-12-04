@@ -79,6 +79,8 @@ router.post('/login', wrap(async (req, res) => {
 }));
 
 router.post('/logout', (req, res) => {
+  // Máy này thôi nhận thông báo của tài khoản vừa đăng xuất
+  if (req.sessionToken) require('../lib/day').huyTheoPhien(auth.bam(req.sessionToken));
   auth.destroySession(req.sessionToken);
   res.setHeader('Set-Cookie', auth.clearCookie(req));
   res.json({ ok: true });

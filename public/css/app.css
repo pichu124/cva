@@ -475,3 +475,12 @@ h1, h2, h3 { line-height: 1.25; letter-spacing: -.015em; }
 /* Biểu tượng nằm cùng dòng chữ */
 .meta a, .foot a, .ctx > span, .pill, .card-title a { display: inline-flex; align-items: center; gap: 4px; }
 p svg, .hint svg { display: inline-block; vertical-align: -2px; }
+
+/* Thông báo đẩy: dải mời bật + hướng dẫn iPhone */
+.tb-moi { margin: 0 0 12px; background: var(--primary-tint); border-color: color-mix(in srgb, var(--primary) 25%, transparent); }
+.tb-moi > svg { color: var(--primary); flex: none; }
+.tb-moi .icon-btn { width: 32px; height: 32px; flex: none; }
+.tb-buoc { display: grid; grid-template-columns: 28px 120px 1fr; gap: 10px; align-items: center; font-size: .92rem; }
+.tb-so { width: 28px; height: 28px; border-radius: 50%; background: var(--primary); color: #fff; display: grid; place-items: center; font-weight: 750; }
+.tb-hinh { color: var(--text-2); }
+@media (max-width: 420px) { .tb-buoc { grid-template-columns: 28px 1fr; } .tb-hinh { grid-column: 2; } .tb-buoc > div:last-child { grid-column: 2; } }

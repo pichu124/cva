@@ -75,6 +75,7 @@ App.views.homnay = {
     root.querySelectorAll('[data-new]').forEach(b => b.onclick = () => (b.dataset.new === 'bangtin' ? Mau.formBangTin(null, d.ngay, taiLai) : Mau.formBaiTap(null, d.ngay, taiLai)));
     const cp = root.querySelector('[data-copy]');
     if (cp) cp.onclick = () => UI.copy(Mau.vanBanNgay(d));
+    if (laHomNay) TB.veMoi(root);
     if (App.laBBT()) App.fab('Đăng mới', () => Mau.chonLoaiDang(d.ngay, taiLai));
   },
 };

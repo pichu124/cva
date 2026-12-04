@@ -171,3 +171,41 @@ CREATE TABLE IF NOT EXISTS nhanxet (
   sua_luc    TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (hocsinh_id, hoc_ky)
 );
+
+-- 7. THÔNG BÁO ĐẨY (Web Push)
+-- Khóa bí mật của máy chủ (khóa VAPID). Tách khỏi bảng caidat vì caidat được gửi cho mọi người dùng.
+CREATE TABLE IF NOT EXISTS bimat (
+  khoa    TEXT PRIMARY KEY,
+  gia_tri TEXT NOT NULL
+);
+
+-- Mỗi trình duyệt / điện thoại đã bật thông báo là một dòng.
+CREATE TABLE IF NOT EXISTS push_dangky (
+  endpoint  TEXT PRIMARY KEY,                 -- địa chỉ đẩy riêng của trình duyệt (Google / Apple / Mozilla...)
+  user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  p256dh    TEXT NOT NULL,
+  auth      TEXT NOT NULL,
+  -- mã băm của phiên đăng nhập lúc bật. Phiên hết hạn / bị hủy thì máy không nhận nội dung nữa,
+  -- chỉ nhận đúng một lời nhắc "đăng nhập lại" (máy có thể đã sang tay người khác).
+  phien     TEXT NOT NULL DEFAULT '',
+  da_nhac   INTEGER NOT NULL DEFAULT 0,
+  thiet_bi  TEXT NOT NULL DEFAULT '',
+  loi_cuoi  TEXT NOT NULL DEFAULT '',
+  tao_luc   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS push_dangky_user ON push_dangky(user_id);
+
+-- Hàng đợi: tin đăng trong giờ yên lặng (mặc định 22:00 – 06:00) được giữ lại tới sáng.
+CREATE TABLE IF NOT EXISTS push_hangdoi (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  goi      TEXT NOT NULL,                     -- JSON { tieuDe, noiDung, hash, gop }
+  gui_sau  INTEGER NOT NULL                   -- mốc thời gian (ms) sớm nhất được gửi
+);
+CREATE INDEX IF NOT EXISTS push_hangdoi_gui ON push_hangdoi(gui_sau);
+
+-- Đánh dấu việc đã báo, để một bài không bị báo hai lần (duyệt → sửa → duyệt lại) và nhắc tối chỉ chạy một lần.
+CREATE TABLE IF NOT EXISTS push_dabao (
+  khoa TEXT PRIMARY KEY,
+  luc  TEXT NOT NULL DEFAULT (datetime('now'))
+);

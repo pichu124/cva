@@ -6,6 +6,7 @@ const { chiBanBienTap, trangThaiMoi, HttpError } = require('../lib/quyen');
 const { lamSach } = require('../lib/kiemtra');
 const { locTrangThai, layHoac404, kiemQuyenSua, ganRoutesChung, COT_NGUOI_TAO } = require('../lib/noidung');
 
+const day = require('../lib/day');
 const router = express.Router();
 
 const TRUONG = {
@@ -80,6 +81,7 @@ router.post('/bangtin', chiBanBienTap, (req, res) => {
   const r = db.run(`INSERT INTO bangtin (ngay, tieu_de, boi_canh, noi_dung, thoi_gian, dia_diem, trang_phuc, luu_y, quan_trong, ghim, trang_thai, nguoi_tao)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   [v.ngay || homNay(), v.tieu_de, v.boi_canh, v.noi_dung, v.thoi_gian, v.dia_diem, v.trang_phuc, v.luu_y, v.quan_trong, v.ghim, trangThaiMoi(req.user), req.user.id]);
+  day.sauKhiLuu('bangtin', r.lastInsertRowid, null, trangThaiMoi(req.user), req.user.id);
   res.json(danhSach(req.user, 'b.id = ?', [r.lastInsertRowid], 1)[0]);
 });
 
@@ -91,6 +93,7 @@ router.put('/bangtin/:id', chiBanBienTap, (req, res) => {
   db.run(`UPDATE bangtin SET ngay=?, tieu_de=?, boi_canh=?, noi_dung=?, thoi_gian=?, dia_diem=?, trang_phuc=?, luu_y=?, quan_trong=?, ghim=?, trang_thai=?, sua_luc=datetime('now') WHERE id=?`,
     [v.ngay, v.tieu_de, v.boi_canh, v.noi_dung, v.thoi_gian, v.dia_diem, v.trang_phuc, v.luu_y, v.quan_trong, v.ghim,
       trangThaiMoi(req.user), cu.id]);
+  day.sauKhiLuu('bangtin', cu.id, cu, trangThaiMoi(req.user), req.user.id);
   res.json(danhSach(req.user, 'b.id = ?', [cu.id], 1)[0]);
 });
 

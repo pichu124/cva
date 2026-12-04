@@ -30,6 +30,7 @@ window.App = {
   async batDau() {
     if (this.me.phai_doi_mk) return this.veDoiMatKhau(true);
     this.lop = await API.get('/api/lop');
+    TB.dongBo();
     this.dungKhung();
     this.route();
     this.capNhatHuyHieu();
@@ -114,6 +115,7 @@ window.App = {
   },
 
   async dangXuat() {
+    await TB.truocKhiDangXuat();
     try { await API.post('/api/auth/logout'); } catch (_) { /* vẫn về màn đăng nhập */ }
     location.hash = '';
     this.veDangNhap();

@@ -10,6 +10,7 @@ const { laBanBienTap, chiBanBienTap, trangThaiMoi, hocSinhCuaToi, HttpError } = 
 const { lamSach } = require('../lib/kiemtra');
 const { locTrangThai, layHoac404, kiemQuyenSua, ganRoutesChung, COT_NGUOI_TAO } = require('../lib/noidung');
 
+const day = require('../lib/day');
 const router = express.Router();
 
 const MUC_DO = ['', 'nhac_nho', 'phe_binh', 'so_dau_bai', 'ky_luat'];
@@ -120,6 +121,7 @@ router.post('/ghinhan', chiBanBienTap, (req, res) => {
     datHocSinh(r.lastInsertRowid, req.body.hoc_sinh);
     return r.lastInsertRowid;
   });
+  day.sauKhiLuu('ghinhan', id, null, trangThaiMoi(req.user), req.user.id);
   res.json(layDanhSach(req.user, { where: ['g.id = ?'], params: [id] })[0]);
 });
 
@@ -133,6 +135,7 @@ router.put('/ghinhan/:id', chiBanBienTap, (req, res) => {
       [v.loai, v.ngay, v.ly_do, v.boi_canh, v.nguoi_ghi, v.loai === 'phe_binh' ? v.muc_do : '', v.ghi_chu, trangThaiMoi(req.user), cu.id]);
     if (req.body.hoc_sinh !== undefined) datHocSinh(cu.id, req.body.hoc_sinh);
   });
+  day.sauKhiLuu('ghinhan', cu.id, cu, trangThaiMoi(req.user), req.user.id);
   res.json(layDanhSach(req.user, { where: ['g.id = ?'], params: [cu.id] })[0]);
 });
 

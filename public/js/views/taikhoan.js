@@ -8,10 +8,12 @@ App.views.taikhoan = {
       <div class="card"><div class="row"><div class="avatar" style="width:52px;height:52px;font-size:1.1rem">${UI.esc(UI.viTat(me.ho_ten))}</div>
         <div><div style="font-weight:750;font-size:1.1rem">${UI.esc(me.ho_ten)}</div><div class="muted small">${vaiTro}${me.kiem_duyet ? ' · có quyền kiểm duyệt' : ''} · đăng nhập: ${UI.esc(me.username)}</div>
         ${App.conCuaToi().length ? `<div class="small" style="margin-top:4px">Học sinh: <b>${UI.esc(App.conCuaToi().map(h => h.ho_ten).join(', '))}</b></div>` : ''}</div></div></div>
+      <div class="card" data-tb></div>
       <div class="card"><button class="btn block" data-mk>${UI.icon('key', 17)} Đổi mật khẩu</button>
         <button class="btn block danger" data-out style="margin-top:10px">${UI.icon('logout', 17)} Đăng xuất</button></div>
       <div class="card"><div class="card-title" style="font-size:.95rem">${UI.icon('info', 17)} Cài lên màn hình điện thoại</div>
         <p class="small muted">iPhone: mở bằng Safari → nút Chia sẻ → “Thêm vào MH chính”. Android: mở bằng Chrome → menu ⋮ → “Thêm vào màn hình chính”. Ứng dụng sẽ mở nhanh như một app.</p></div>`;
+    TB.veThe(root.querySelector('[data-tb]'));
     root.querySelector('[data-mk]').onclick = () => App.veDoiMatKhau(false);
     root.querySelector('[data-out]').onclick = () => App.dangXuat();
   },

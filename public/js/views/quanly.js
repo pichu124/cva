@@ -32,12 +32,29 @@ App.views.quanly = {
       { name: 'phe_binh_cong_khai', type: 'checkbox', label: 'Phê bình hiện cho cả lớp (tắt = mỗi phụ huynh chỉ thấy phê bình của con mình)', value: cd.phe_binh_cong_khai === '1' },
       { name: 'can_duyet', type: 'checkbox', label: 'Bài của ban cán sự phải được duyệt mới hiện với phụ huynh', value: cd.can_duyet === '1' },
     ]);
+    const tb = UI.buildForm([
+      { name: 'push_nhac_toi', type: 'checkbox', label: 'Buổi tối nhắc phụ huynh, học sinh những bài phải nộp và bài kiểm tra của ngày hôm sau', value: cd.push_nhac_toi === '1' },
+      { name: 'push_gio_nhac', label: 'Giờ nhắc', type: 'time', value: cd.push_gio_nhac, row: true },
+      { name: 'yen_lang', type: 'checkbox', label: 'Giờ yên lặng: tin đăng buổi khuya được giữ lại, sáng mới báo', value: !!(cd.push_yen_tu && cd.push_yen_den) },
+      { name: 'push_yen_tu', label: 'Yên lặng từ', type: 'time', value: cd.push_yen_tu || '22:00', row: true },
+      { name: 'push_yen_den', label: 'đến', type: 'time', value: cd.push_yen_den || '06:00', row: true },
+    ]);
     el.innerHTML = `<div class="card"><div class="card-title">Thông tin lớp</div><div data-f1></div><div style="text-align:right"><button class="btn primary" data-luu1>Lưu thông tin</button></div></div>
       <div class="card"><div class="card-title"><span class="chip-ico pri">${UI.icon('shield', 17)}</span>Quyền riêng tư & kiểm duyệt</div><div data-f2></div>
         <p class="muted small">Kết quả học tập luôn riêng tư: phụ huynh / học sinh chỉ xem được điểm của chính mình. Ban cán sự không xem được điểm.</p>
-        <div style="text-align:right;margin-top:10px"><button class="btn primary" data-luu2>Lưu cài đặt</button></div></div>`;
+        <div style="text-align:right;margin-top:10px"><button class="btn primary" data-luu2>Lưu cài đặt</button></div></div>
+      <div class="card"><div class="card-title"><span class="chip-ico pri">${UI.icon('bell', 17)}</span>Thông báo trên điện thoại</div>
+        <p class="muted small" style="margin-bottom:8px">Bài vừa đăng (hoặc vừa được duyệt) sẽ báo cho cả lớp; tuyên dương, phê bình chỉ báo cho gia đình em có tên; bài chờ duyệt chỉ báo cho người kiểm duyệt. Xem ai đã bật ở thẻ <b>Tài khoản</b>.</p>
+        <div data-f3></div>
+        <div style="text-align:right;margin-top:10px"><button class="btn primary" data-luu3>Lưu cài đặt thông báo</button></div></div>`;
     el.querySelector('[data-f1]').appendChild(form);
     el.querySelector('[data-f2]').appendChild(qr);
+    el.querySelector('[data-f3]').appendChild(tb);
+    el.querySelector('[data-luu3]').onclick = () => {
+      const v = tb.giaTri();
+      luu({ push_nhac_toi: v.push_nhac_toi ? '1' : '0', push_gio_nhac: v.push_gio_nhac || '19:30',
+        push_yen_tu: v.yen_lang ? (v.push_yen_tu || '22:00') : '', push_yen_den: v.yen_lang ? (v.push_yen_den || '06:00') : '' }, 'Đã lưu cài đặt thông báo');
+    };
     const luu = async (v, msg) => {
       try { await API.put('/api/lop/cai-dat', v); await App.taiLaiLop(); UI.toast(msg); App.taiLai(); } catch (e) { UI.loi(e); }
     };
@@ -101,9 +118,9 @@ App.views.quanly = {
           <button class="btn" data-hl="hocsinh">${UI.icon('user', 16)} Tạo cho mọi học sinh chưa có</button>
           <button class="btn" data-mot>${UI.icon('plus', 16)} Tạo một tài khoản</button>
         </div></div>
-      ${nhom.map(v => { const list = ds.filter(u => u.vai_tro === v); return list.length ? `<div class="section"><div class="section-head"><h2>${TEN[v]}</h2><span class="count">${list.length}</span></div>
+      ${nhom.map(v => { const list = ds.filter(u => u.vai_tro === v); return list.length ? `<div class="section"><div class="section-head"><h2>${TEN[v]}</h2><span class="count">${list.length}</span>${v === 'phuhuynh' || v === 'hocsinh' ? `<span class="muted small" style="margin-left:auto;display:inline-flex;align-items:center;gap:4px;white-space:nowrap" title="Số tài khoản đã bật thông báo trên ít nhất một máy">${UI.icon('bell', 13)} ${list.filter(u => u.so_may).length}/${list.length} bật thông báo</span>` : ''}</div>
         <div class="card flush">${list.map(u => `<div class="list-item"><div class="avatar">${UI.esc(UI.viTat(u.ho_ten))}</div>
-          <div class="grow"><div class="t">${UI.esc(u.ho_ten)} ${u.active ? '' : '<span class="pill bad">đã khóa</span>'} ${u.kiem_duyet ? '<span class="pill pri">kiểm duyệt</span>' : ''}</div>
+          <div class="grow"><div class="t">${UI.esc(u.ho_ten)} ${u.active ? '' : '<span class="pill bad">đã khóa</span>'} ${u.kiem_duyet ? '<span class="pill pri">kiểm duyệt</span>' : ''} ${u.so_may ? `<span class="pill good" title="Đã bật thông báo trên ${u.so_may} máy">${UI.icon('bell', 12)} ${u.so_may}</span>` : ''}</div>
             <div class="s">${UI.esc(u.username)}${u.hoc_sinh.length ? ' · ' + UI.esc(u.hoc_sinh.map(h => h.ten_goi).join(', ')) : ''}${u.phai_doi_mk ? ' · chưa đăng nhập lần đầu' : ''}</div></div>
           ${u.id !== App.me.id ? `<button class="btn sm ghost" data-tk="${u.id}">${UI.icon('settings', 15)}</button>` : '<span class="pill">Bạn</span>'}</div>`).join('')}</div></div>` : ''; }).join('')}`;
 
