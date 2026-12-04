@@ -10,7 +10,7 @@ cổng và dịch vụ riêng: không đụng gì tới app kia.
 | Người dùng Linux | `cva` (không đăng nhập được, chỉ để chạy app) |
 | Mã nguồn | `/opt/cva` |
 | Dữ liệu + bản sao lưu | `/var/lib/cva` (chỉ `cva` đọc được) |
-| Cổng nội bộ | `3100` (chỉ nghe trên `127.0.0.1`, ra ngoài qua Caddy) |
+| Cổng nội bộ | `3200` (chỉ nghe trên `127.0.0.1`, ra ngoài qua Caddy) |
 | Dịch vụ systemd | `cva` |
 
 > **Dán mỗi lần một khối lệnh nhỏ** (hoặc từng dòng), chờ dấu nhắc `$` hiện lại rồi mới dán tiếp.
@@ -39,10 +39,10 @@ không xin được chứng chỉ HTTPS.
 ```bash
 node -v                                                        # phải ra v22.x
 systemctl is-active caddy                                      # phải ra active
-ss -ltn | grep -q ':3100 ' && echo "CỔNG 3100 ĐANG BẬN" || echo "cổng 3100 trống"
+ss -ltn | grep -q ':3200 ' && echo "CỔNG 3200 ĐANG BẬN" || echo "cổng 3200 trống"
 ```
 
-Cổng 3100 bận thì chọn số khác (3200…) và thay ở Bước 4 và Bước 5.
+Cổng 3200 bận thì chọn số khác (3300…) và thay ở Bước 4 và Bước 5.
 
 ## Bước 2. Người dùng riêng, thư mục riêng, lấy mã
 
@@ -94,7 +94,7 @@ WorkingDirectory=/opt/cva
 ExecStart=/usr/bin/node server.js
 Environment=NODE_ENV=production
 Environment=DATA_DIR=/var/lib/cva
-Environment=PORT=3100
+Environment=PORT=3200
 Environment=HOST=127.0.0.1
 Environment=FORCE_HTTPS=1
 Environment=PUBLIC_URL=https://cva10a1.duckdns.org
@@ -118,7 +118,7 @@ sudo journalctl -u cva -n 10 --no-pager
 Dòng cuối phải thấy *"Cổng thông tin lớp đang chạy"*. Kiểm tra ngay trên máy:
 
 ```bash
-curl -s http://127.0.0.1:3100/healthz        # phải ra: ok
+curl -s http://127.0.0.1:3200/healthz        # phải ra: ok
 ```
 
 - `HOST=127.0.0.1`: app chỉ nghe trong máy, Caddy là cửa duy nhất ra Internet.
@@ -135,7 +135,7 @@ sudo tee -a /etc/caddy/Caddyfile >/dev/null <<'CADDY'
 
 cva10a1.duckdns.org {
     encode zstd gzip
-    reverse_proxy localhost:3100
+    reverse_proxy localhost:3200
 }
 CADDY
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
