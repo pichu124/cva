@@ -3,13 +3,14 @@ App.views.quanly = {
   async render(root, parts, q) {
     if (!App.laGV()) throw new Error('Chỉ giáo viên chủ nhiệm vào được mục này');
     const tab = q.tab || 'lop';
-    const tabs = [['lop', 'Thông tin & cài đặt'], ['hocsinh', 'Học sinh'], ['taikhoan', 'Tài khoản'], ['monhoc', 'Môn học']];
+    const tabs = [['lop', 'Cài đặt'], ['hocsinh', 'Học sinh'], ['taikhoan', 'Tài khoản'], ['monhoc', 'Môn học']];
     root.innerHTML = `
       <div class="page-head"><div><h1>Quản lý lớp</h1><div class="sub">Danh sách học sinh, tài khoản phụ huynh, môn học và quyền riêng tư</div></div></div>
       <div class="toolbar"><div class="seg">${tabs.map(([k, t]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${t}</button>`).join('')}</div></div>
       <div data-body><div class="loading">Đang tải</div></div>`;
     root.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { location.hash = `#/quanly?tab=${b.dataset.tab}`; });
     const body = root.querySelector('[data-body]');
+    if (tab !== 'hocsinh') this._vuaThem = null; // nút Hoàn tác chỉ còn khi vẫn ở thẻ Học sinh
     await this[tab](body);
   },
 
@@ -71,24 +72,91 @@ App.views.quanly = {
   // ---------- Học sinh ----------
   async hocsinh(el) {
     const ds = await API.get('/api/hocsinh');
+    const vuaThem = this._vuaThem && this._vuaThem.ids.length ? this._vuaThem : null;
     el.innerHTML = `
+      ${vuaThem ? `<div class="notice-bar" style="margin:0 0 12px">${UI.icon('checkCircle', 18)}<div class="grow small">Vừa thêm <b>${vuaThem.ids.length}</b> học sinh. Nhầm danh sách?</div>
+        <button class="btn sm" data-hoan-tac>${UI.icon('back', 15)} Hoàn tác</button></div>` : ''}
       <div class="card"><div class="card-title">Thêm học sinh</div>
-        <p class="small muted" style="margin-bottom:8px">Dán danh sách từ Excel / Zalo, <b>mỗi dòng một bạn</b>. Muốn đặt tên gọi riêng thì thêm sau dấu “|”, ví dụ: <code>Trần Minh Anh | Trần Anh</code>. Không ghi thì lấy tên; trùng tên sẽ tự thêm họ.</p>
-        <textarea data-ds rows="6" style="width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line-strong);background:var(--surface)" placeholder="Nguyễn Văn An&#10;Trần Thị Bình | Bình Trần&#10;..."></textarea>
-        <div style="text-align:right;margin-top:8px"><button class="btn primary" data-them>${UI.icon('plus', 16)} Thêm vào lớp</button></div></div>
-      <div class="card flush" style="margin-top:12px">
-        ${ds.length ? ds.map(h => `<div class="list-item"><div class="avatar">${h.stt || ''}</div>
+        <p class="small muted" style="margin-bottom:8px">Dán danh sách từ Excel / Zalo, <b>mỗi dòng một bạn</b> (cột số thứ tự, ngày sinh… sẽ tự bỏ). Bấm <b>Xem trước</b> để kiểm tra họ tên và sửa tên gọi trước khi thêm.</p>
+        <textarea data-ds rows="6" style="width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line-strong);background:var(--surface)" placeholder="1&#9;Nguyễn Văn An&#10;2&#9;Trần Thị Bình&#10;..."></textarea>
+        <div style="text-align:right;margin-top:8px"><button class="btn primary" data-xem>${UI.icon('eye', 16)} Xem trước</button></div></div>
+      ${ds.length ? `<div class="section-head" style="margin-top:16px"><h2>Danh sách lớp</h2><span class="count">${ds.length}</span>
+          <button class="btn sm ghost more" data-chon-nhieu>${UI.icon('checkCircle', 15)} Chọn nhiều</button></div>` : ''}
+      <div class="card flush" style="margin-top:${ds.length ? 0 : 12}px">
+        ${ds.length ? ds.map(h => `<div class="list-item"><input type="checkbox" class="hs-chon hidden" data-chon="${h.id}" aria-label="Chọn ${UI.esc(h.ho_ten)}"><div class="avatar">${h.stt || ''}</div>
           <div class="grow"><div class="t">${UI.esc(h.ho_ten)}</div><div class="s">Tên gọi: ${UI.esc(h.ten_goi)}${h.ghi_chu ? ' · ' + UI.esc(h.ghi_chu) : ''} · ${h.tai_khoan.length} tài khoản</div></div>
           <button class="btn sm ghost" data-sua="${h.id}">${UI.icon('edit', 15)}</button></div>`).join('') : UI.empty('Chưa có học sinh — dán danh sách ở trên để bắt đầu', 'users')}
-      </div>`;
-    el.querySelector('[data-them]').onclick = async () => {
+      </div>
+      <div class="thanh-chon card hidden" data-thanh-chon><span class="grow small" data-so-chon>Chưa chọn em nào</span>
+        <button class="btn sm" data-bo-chon>Thôi</button><button class="btn sm danger" data-an-nhieu>Chuyển lớp / thôi học</button></div>`;
+
+    const xong = async (thongBao) => { if (thongBao) UI.toast(thongBao); await App.taiLaiLop(); App.taiLai(); };
+
+    // Bước 1: xem trước — bảng họ tên + tên gọi sửa được, tên đã có trong lớp bị gạch
+    el.querySelector('[data-xem]').onclick = async () => {
+      let dong;
+      try { dong = (await API.post('/api/hocsinh/xem-truoc', { danh_sach: el.querySelector('[data-ds]').value })).dong; } catch (e) { return UI.loi(e); }
+      const moi = dong.filter(d => !d.trung);
+      const m = UI.modal({
+        title: `Xem trước: ${moi.length} học sinh mới`, wide: true,
+        body: `<p class="small muted" style="margin-bottom:10px">Kiểm tra họ tên; sửa <b>tên gọi</b> (tên hiện trên danh sách tuyên dương / phê bình) cho đúng cách lớp vẫn gọi, nhất là tên kép như “Minh Anh”.${dong.length > moi.length ? ` Có <b>${dong.length - moi.length}</b> tên đã có trong lớp, sẽ bỏ qua.` : ''}</p>
+          <div class="table-wrap"><table class="score-table xt-bang"><thead><tr><th>#</th><th>Họ và tên</th><th>Tên gọi</th></tr></thead><tbody>
+          ${dong.map((d, i) => `<tr class="${d.trung ? 'trung' : ''}"><td>${i + 1}</td><td>${d.trung ? UI.esc(d.ho_ten) : `<input data-ht="${i}" value="${UI.esc(d.ho_ten)}">`}</td>
+            <td>${d.trung ? '<span class="pill">đã có</span>' : `<input data-tg="${i}" value="${UI.esc(d.ten_goi)}">`}</td></tr>`).join('')}
+          </tbody></table></div>`,
+        foot: `<button class="btn" data-close>Quay lại sửa</button><button class="btn primary" data-them ${moi.length ? '' : 'disabled'}>${UI.icon('plus', 16)} Thêm ${moi.length} học sinh</button>`,
+      });
+      m.foot.querySelector('[data-them]').onclick = async (e) => {
+        const ds2 = dong.map((d, i) => (d.trung ? null : {
+          ho_ten: m.body.querySelector(`[data-ht="${i}"]`).value.trim(),
+          ten_goi: m.body.querySelector(`[data-tg="${i}"]`).value.trim(),
+        })).filter(x => x && x.ho_ten);
+        if (ds2.some(x => !x.ten_goi)) return UI.toast('Còn bạn chưa có tên gọi', true);
+        e.currentTarget.disabled = true;
+        try {
+          const r = await API.post('/api/hocsinh', { danh_sach: ds2 });
+          this._vuaThem = { ids: r.ids };
+          m.close();
+          await xong(`Đã thêm ${r.them} học sinh`);
+        } catch (err) { e.currentTarget.disabled = false; UI.loi(err); }
+      };
+    };
+
+    // Hoàn tác lần thêm vừa rồi
+    const ht = el.querySelector('[data-hoan-tac]');
+    if (ht) ht.onclick = async () => {
+      if (!await UI.confirm(`Bỏ ${vuaThem.ids.length} học sinh vừa thêm khỏi lớp?`, { ok: 'Hoàn tác', danger: true })) return;
       try {
-        const r = await API.post('/api/hocsinh', { danh_sach: el.querySelector('[data-ds]').value });
-        UI.toast(`Đã thêm ${r.them} học sinh` + (r.trung.length ? `. Bỏ qua ${r.trung.length} tên đã có trong lớp: ${r.trung.slice(0, 5).join(', ')}${r.trung.length > 5 ? '…' : ''}` : '')
-          + (r.them ? '. Kiểm tra lại cột "Tên gọi" của các bạn trùng tên.' : ''));
-        await App.taiLaiLop(); App.taiLai();
+        const r = await API.post('/api/hocsinh/hoan-tac', { ids: vuaThem.ids });
+        this._vuaThem = null;
+        await xong(r.an ? `Đã bỏ ${r.xoa + r.an} học sinh (${r.an} em đã có dữ liệu nên được ẩn, không xóa)` : `Đã bỏ ${r.xoa} học sinh vừa thêm`);
       } catch (e) { UI.loi(e); }
     };
+
+    // Chọn nhiều em → chuyển lớp / thôi học một lần
+    const thanh = el.querySelector('[data-thanh-chon]');
+    const hop = [...el.querySelectorAll('[data-chon]')];
+    const chon = () => hop.filter(c => c.checked).map(c => Number(c.dataset.chon));
+    const capNhat = () => { const n = chon().length; el.querySelector('[data-so-chon]').textContent = n ? `Đã chọn ${n} em` : 'Chạm ô vuông để chọn'; };
+    const cheDo = (bat) => {
+      hop.forEach(c => { c.classList.toggle('hidden', !bat); if (!bat) c.checked = false; });
+      thanh.classList.toggle('hidden', !bat); capNhat();
+    };
+    const cn = el.querySelector('[data-chon-nhieu]');
+    if (cn) cn.onclick = () => cheDo(thanh.classList.contains('hidden'));
+    hop.forEach(c => { c.onchange = capNhat; });
+    el.querySelector('[data-bo-chon]').onclick = () => cheDo(false);
+    el.querySelector('[data-an-nhieu]').onclick = async () => {
+      const ids = chon();
+      if (!ids.length) return UI.toast('Chưa chọn em nào', true);
+      const ten = ds.filter(h => ids.includes(h.id)).map(h => h.ten_goi).join(', ');
+      if (!await UI.confirm(`Ẩn ${ids.length} em khỏi danh sách lớp: ${ten}? Dữ liệu cũ vẫn giữ. Tài khoản phụ huynh / học sinh chỉ gắn với các em này sẽ bị khóa.`, { ok: `Ẩn ${ids.length} em`, danger: true })) return;
+      try {
+        const r = await API.post('/api/hocsinh/an-nhieu', { ids });
+        await xong(`Đã ẩn ${r.an} em${r.khoa_tai_khoan ? ` và khóa ${r.khoa_tai_khoan} tài khoản` : ''}`);
+      } catch (e) { UI.loi(e); }
+    };
+
     el.querySelectorAll('[data-sua]').forEach(b => b.onclick = () => {
       const h = ds.find(x => x.id === Number(b.dataset.sua));
       const m = UI.formModal({
@@ -253,17 +321,22 @@ App.views.quanly = {
   // ---------- Môn học ----------
   async monhoc(el) {
     const ds = await API.get('/api/monhoc');
-    el.innerHTML = `<div class="card flush">${ds.map(m => `<div class="list-item"><div class="avatar">${m.thu_tu}</div>
+    el.innerHTML = `<p class="muted small" style="margin:0 2px 8px">Thứ tự này dùng cho bảng điểm, danh sách môn khi giao bài. Bấm ▲ ▼ để đổi chỗ.</p>
+      <div class="card flush">${ds.map((m, i) => `<div class="list-item"><div class="avatar">${i + 1}</div>
         <div class="grow"><div class="t">${UI.esc(m.ten)} ${m.kieu === 'nhanxet' ? '<span class="pill">Đ / CĐ</span>' : ''}</div><div class="s">${UI.esc(m.giao_vien || 'Chưa ghi giáo viên')}</div></div>
-        <button class="btn sm ghost" data-sua="${m.id}">${UI.icon('edit', 15)}</button></div>`).join('') || UI.empty('Chưa có môn học', 'book')}</div>
+        <button class="btn sm ghost" data-len="${m.id}" aria-label="Đưa ${UI.esc(m.ten)} lên" ${i === 0 ? 'disabled' : ''}>▲</button>
+        <button class="btn sm ghost" data-xuong="${m.id}" aria-label="Đưa ${UI.esc(m.ten)} xuống" ${i === ds.length - 1 ? 'disabled' : ''}>▼</button>
+        <button class="btn sm ghost" data-sua="${m.id}" aria-label="Sửa">${UI.icon('edit', 15)}</button></div>`).join('') || UI.empty('Chưa có môn học', 'book')}</div>
       <div style="margin-top:12px"><button class="btn primary" data-them>${UI.icon('plus', 16)} Thêm môn</button></div>`;
     const fields = (m) => [
       { name: 'ten', label: 'Tên môn', required: true, value: m ? m.ten : '' },
       { name: 'giao_vien', label: 'Giáo viên bộ môn', value: m ? m.giao_vien : '', placeholder: 'cô Lan', hint: 'Dùng làm gợi ý nhanh khi ghi “người khen / người nhắc”.' },
-      { name: 'kieu', label: 'Cách đánh giá', type: 'select', value: m ? m.kieu : 'diem', options: [{ value: 'diem', label: 'Chấm điểm số' }, { value: 'nhanxet', label: 'Nhận xét Đạt / Chưa đạt' }], row: true },
-      { name: 'thu_tu', label: 'Thứ tự', type: 'number', value: m ? m.thu_tu : '', row: true },
+      { name: 'kieu', label: 'Cách đánh giá', type: 'select', value: m ? m.kieu : 'diem', options: [{ value: 'diem', label: 'Chấm điểm số' }, { value: 'nhanxet', label: 'Nhận xét Đạt / Chưa đạt' }] },
     ];
     const xong = async () => { await App.taiLaiLop(); App.taiLai(); };
+    el.querySelectorAll('[data-len],[data-xuong]').forEach(b => b.onclick = async () => {
+      try { await API.post(`/api/monhoc/${b.dataset.len || b.dataset.xuong}/doi-cho`, { huong: b.dataset.len ? -1 : 1 }); await xong(); } catch (e) { UI.loi(e); }
+    });
     el.querySelector('[data-them]').onclick = () => UI.formModal({ title: 'Thêm môn học', fields: fields(), onSubmit: async (v) => { await API.post('/api/monhoc', v); UI.toast('Đã thêm'); await xong(); } });
     el.querySelectorAll('[data-sua]').forEach(b => b.onclick = () => {
       const m = ds.find(x => x.id === Number(b.dataset.sua));

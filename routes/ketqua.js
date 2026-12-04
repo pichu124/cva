@@ -126,6 +126,31 @@ router.put('/ketqua/nhanxet', chiGV, (req, res) => {
   res.json({ ok: true });
 });
 
+// Nhận xét cả lớp trên một trang (cuối học kỳ)
+router.get('/ketqua/nhanxet-lop', chiGV, (req, res) => {
+  const hk = Number(req.query.hk) === 2 ? 2 : 1;
+  res.json(db.all(`SELECT h.id, h.stt, h.ho_ten, h.ten_goi, COALESCE(n.noi_dung, '') AS noi_dung
+    FROM hocsinh h LEFT JOIN nhanxet n ON n.hocsinh_id = h.id AND n.hoc_ky = ?
+    WHERE h.active = 1 ORDER BY h.stt, h.ho_ten`, [hk]));
+});
+router.put('/ketqua/nhanxet-lop', chiGV, (req, res) => {
+  const hk = Number((req.body || {}).hk) === 2 ? 2 : 1;
+  const ds = Array.isArray(req.body.ds) ? req.body.ds.slice(0, 200) : [];
+  const luu = db.tx(() => {
+    let n = 0;
+    for (const x of ds) {
+      const hid = Number((x || {}).hocsinh_id);
+      if (!Number.isInteger(hid) || !db.get('SELECT 1 FROM hocsinh WHERE id = ?', [hid])) continue;
+      const nd = String(x.noi_dung ?? '').trim().slice(0, 3000);
+      db.run(`INSERT INTO nhanxet (hocsinh_id, hoc_ky, noi_dung, sua_luc) VALUES (?, ?, ?, datetime('now'))
+        ON CONFLICT(hocsinh_id, hoc_ky) DO UPDATE SET noi_dung = excluded.noi_dung, sua_luc = excluded.sua_luc`, [hid, hk, nd]);
+      n++;
+    }
+    return n;
+  });
+  res.json({ ok: true, luu });
+});
+
 // Tổng hợp điểm trung bình các môn của cả lớp (GVCN)
 router.get('/ketqua/tong-hop', chiGV, (req, res) => {
   const hk = Number(req.query.hk) === 2 ? 2 : 1;

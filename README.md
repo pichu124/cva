@@ -30,7 +30,7 @@ quen thuộc đó và bổ sung những thứ một tài liệu chung không là
 | **Phụ huynh** | Xem bảng tin, bài tập, lịch thi, tuyên dương; phê bình và **điểm của con mình**; đánh dấu bài đã làm |
 | **Học sinh** | Như phụ huynh, với thông tin của chính mình |
 
-Quyền riêng tư (cô đổi được ở *Quản lý lớp → Thông tin & cài đặt*):
+Quyền riêng tư (cô đổi được ở *Quản lý lớp → Cài đặt*):
 
 - **Phê bình**: mặc định riêng tư — phụ huynh chỉ thấy các lượt có con mình; trong
   một lượt phê bình nhiều bạn, tên các bạn khác được ẩn ("+3 bạn khác").
@@ -107,6 +107,8 @@ Quên mật khẩu GVCN: `npm run tao-gvcn -- <tên đăng nhập>` in ra mật 
 ### Triển khai
 
 Hướng dẫn từng bước cài lên VPS có sẵn Caddy, chạy chung máy với app khác: **[docs/CAI-DAT-VPS.md](docs/CAI-DAT-VPS.md)**.
+
+Việc đã bàn nhưng để sau (công bố điểm…): **[docs/VIEC-SAU-NAY.md](docs/VIEC-SAU-NAY.md)**.
 
 Máy chủ nhỏ nhất (VPS 1 GB RAM) là đủ cho một lớp. Có sẵn `Dockerfile`:
 

@@ -1,6 +1,6 @@
 // Service worker: mở app nhanh, xem lại được giao diện khi mạng chập chờn.
 // Dữ liệu (API) luôn lấy mới từ máy chủ — không lưu thông tin học sinh vào bộ nhớ đệm.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = `lop-${VERSION}`;
 const VO = [
   '/', '/index.html', '/css/app.css', '/manifest.json', '/icons/icon.svg',

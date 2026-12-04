@@ -70,6 +70,19 @@ router.put('/monhoc/:id', chiGV, (req, res) => {
   db.run('UPDATE monhoc SET ten = ?, giao_vien = ?, kieu = ?, thu_tu = ? WHERE id = ?', [m.ten, m.giao_vien, m.kieu, m.thu_tu, cu.id]);
   res.json(db.get('SELECT * FROM monhoc WHERE id = ?', [cu.id]));
 });
+// Đưa môn lên / xuống một bậc: đánh lại số thứ tự 1, 2, 3… rồi đổi chỗ với môn bên cạnh
+router.post('/monhoc/:id/doi-cho', chiGV, (req, res) => {
+  const huong = Number((req.body || {}).huong) < 0 ? -1 : 1;
+  db.tx(() => {
+    const ds = db.all('SELECT id FROM monhoc WHERE active = 1 ORDER BY thu_tu, id').map(m => m.id);
+    const i = ds.indexOf(Number(req.params.id));
+    if (i < 0) throw new HttpError(404, 'Không tìm thấy môn học');
+    const j = i + huong;
+    if (j >= 0 && j < ds.length) [ds[i], ds[j]] = [ds[j], ds[i]];
+    ds.forEach((id, k) => db.run('UPDATE monhoc SET thu_tu = ? WHERE id = ?', [k + 1, id]));
+  });
+  res.json(db.all('SELECT * FROM monhoc WHERE active = 1 ORDER BY thu_tu, id'));
+});
 // Bỏ môn = ẩn đi, điểm và bài tập cũ vẫn giữ
 router.delete('/monhoc/:id', chiGV, (req, res) => {
   db.run('UPDATE monhoc SET active = 0 WHERE id = ?', [req.params.id]);
@@ -115,40 +128,77 @@ function tachDong(d) {
   return [(coChu[0] || '').replace(/^\d+[.)]?\s+/, '').trim(), ''];
 }
 
-// Thêm nhiều học sinh một lúc: mỗi dòng một bạn, có thể kèm "Tên gọi" sau dấu "|"
+// Đọc danh sách dán vào → các dòng sẽ thêm, CHƯA ghi gì.
+// Mỗi dòng: { ho_ten, ten_goi, trung } — trung = đã có bạn cùng họ tên trong lớp (sẽ bỏ qua).
+// Tên gọi trùng nhau (trong lớp hoặc trong chính danh sách) → thêm họ để phân biệt: "Anh" → "Trần Anh".
+function docDanhSach(vao) {
+  const raw = Array.isArray(vao)
+    ? vao.map(x => [String((x || {}).ho_ten || ''), String((x || {}).ten_goi || '')])
+    : String(vao || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean).map(tachDong);
+  if (!raw.length) throw new HttpError(400, 'Danh sách trống');
+  if (raw.length > 80) throw new HttpError(400, 'Tối đa 80 học sinh một lần');
+  const lop = db.all('SELECT ho_ten, ten_goi FROM hocsinh WHERE active = 1');
+  const daCo = new Set(lop.map(h => h.ho_ten.toLowerCase()));
+  const dong = [];
+  for (const [a, b] of raw) {
+    const hoTen = a.replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (!hoTen) continue;
+    const trung = daCo.has(hoTen.toLowerCase());
+    daCo.add(hoTen.toLowerCase());
+    const tuDat = b.trim().slice(0, 50);
+    dong.push({ ho_ten: hoTen, ten_goi: tuDat || tenGoiTuHoTen(hoTen), tu_dat: !!tuDat, trung });
+  }
+  const dem = {};
+  for (const t of [...lop.map(h => h.ten_goi), ...dong.filter(d => !d.trung).map(d => d.ten_goi)]) dem[t] = (dem[t] || 0) + 1;
+  for (const d of dong) {
+    if (!d.trung && !d.tu_dat && dem[d.ten_goi] > 1) d.ten_goi = `${d.ho_ten.split(' ')[0]} ${d.ten_goi}`;
+    delete d.tu_dat;
+  }
+  return dong;
+}
+
+// Xem trước khi thêm: cô kiểm tra họ tên, sửa tên gọi rồi mới bấm Thêm
+router.post('/hocsinh/xem-truoc', chiGV, (req, res) => {
+  res.json({ dong: docDanhSach((req.body || {}).danh_sach) });
+});
+
+// Thêm nhiều học sinh một lúc: danh_sach là chữ dán vào (mỗi dòng một bạn, tên gọi sau dấu "|")
+// hoặc mảng [{ho_ten, ten_goi}] từ bước xem trước. Bạn đã có trong lớp thì bỏ qua.
 router.post('/hocsinh', chiGV, (req, res) => {
-  const choTrung = (req.body || {}).cho_trung === true;
-  const dong = String((req.body || {}).danh_sach || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-  if (!dong.length) throw new HttpError(400, 'Danh sách trống');
-  if (dong.length > 80) throw new HttpError(400, 'Tối đa 80 học sinh một lần');
-  const them = db.tx(() => {
+  const dong = docDanhSach((req.body || {}).danh_sach);
+  const kq = db.tx(() => {
     let stt = db.get('SELECT COALESCE(MAX(stt),0) AS n FROM hocsinh WHERE active = 1').n;
     const ids = [];
-    const trung = [];
-    const daCo = new Set(db.all('SELECT ho_ten FROM hocsinh WHERE active = 1').map(h => h.ho_ten.toLowerCase()));
-    for (const d of dong) {
-      const [hoTenRaw, tenGoiRaw] = tachDong(d);
-      const hoTen = hoTenRaw.replace(/\s+/g, ' ').slice(0, 100);
-      if (!hoTen) continue;
-      // Dán lại lần nữa: không nhân đôi lớp
-      if (!choTrung && daCo.has(hoTen.toLowerCase())) { trung.push(hoTen); continue; }
-      daCo.add(hoTen.toLowerCase());
-      const tenGoi = tenGoiRaw.slice(0, 50) || tenGoiTuHoTen(hoTen);
-      ids.push(db.run('INSERT INTO hocsinh (stt, ho_ten, ten_goi) VALUES (?, ?, ?)', [++stt, hoTen, tenGoi]).lastInsertRowid);
+    for (const d of dong.filter(x => !x.trung)) {
+      ids.push(Number(db.run('INSERT INTO hocsinh (stt, ho_ten, ten_goi) VALUES (?, ?, ?)', [++stt, d.ho_ten, d.ten_goi]).lastInsertRowid));
     }
-    // Tên gọi trùng nhau → thêm họ để phân biệt
-    const tatCa = db.all('SELECT id, ho_ten, ten_goi FROM hocsinh WHERE active = 1');
-    const dem = {};
-    for (const h of tatCa) dem[h.ten_goi] = (dem[h.ten_goi] || 0) + 1;
-    for (const h of tatCa) {
-      if (dem[h.ten_goi] > 1 && ids.includes(h.id) && h.ten_goi === tenGoiTuHoTen(h.ho_ten)) {
-        const ho = h.ho_ten.trim().split(/\s+/)[0];
-        db.run('UPDATE hocsinh SET ten_goi = ? WHERE id = ?', [`${ho} ${h.ten_goi}`, h.id]);
-      }
-    }
-    return { them: ids.length, trung };
+    return { them: ids.length, ids, trung: dong.filter(x => x.trung).map(x => x.ho_ten) };
   });
-  res.json(them);
+  res.json(kq);
+});
+
+// Hoàn tác lần thêm vừa rồi: em chưa có dữ liệu gì (chưa tài khoản, ghi nhận, điểm…) thì xóa hẳn,
+// em đã có dữ liệu thì chỉ ẩn để không mất gì.
+router.post('/hocsinh/hoan-tac', chiGV, (req, res) => {
+  const ids = idsHocSinh((req.body || {}).ids).slice(0, 200);
+  const kq = db.tx(() => {
+    let xoa = 0; let an = 0;
+    for (const id of ids) {
+      const coDuLieu = ['lienket', 'ghinhan_hs', 'baitap_xong', 'diem', 'nhanxet']
+        .some(b => db.get(`SELECT 1 FROM ${b} WHERE hocsinh_id = ? LIMIT 1`, [id]));
+      if (coDuLieu) { anHocSinh(id); an++; } else if (db.run('DELETE FROM hocsinh WHERE id = ?', [id]).changes) xoa++;
+    }
+    return { xoa, an };
+  });
+  res.json(kq);
+});
+
+// Chuyển lớp / thôi học nhiều em một lúc
+router.post('/hocsinh/an-nhieu', chiGV, (req, res) => {
+  const ids = idsHocSinh((req.body || {}).ids).slice(0, 200);
+  if (!ids.length) throw new HttpError(400, 'Chưa chọn học sinh nào');
+  const khoa = db.tx(() => ids.reduce((n, id) => n + anHocSinh(id), 0));
+  res.json({ ok: true, an: ids.length, khoa_tai_khoan: khoa });
 });
 
 router.put('/hocsinh/:id', chiGV, (req, res) => {
@@ -168,20 +218,22 @@ router.put('/hocsinh/:id', chiGV, (req, res) => {
 
 // Chuyển lớp / thôi học: ẩn khỏi danh sách, dữ liệu cũ giữ nguyên
 // Tài khoản phụ huynh / học sinh chỉ gắn với em này (không còn em nào khác đang học) thì khóa luôn.
-router.delete('/hocsinh/:id', chiGV, (req, res) => {
-  const khoa = db.tx(() => {
-    db.run('UPDATE hocsinh SET active = 0 WHERE id = ?', [req.params.id]);
+function anHocSinh(id) {
+  return db.tx(() => {
+    db.run('UPDATE hocsinh SET active = 0 WHERE id = ?', [id]);
     const tk = db.all(`SELECT u.id FROM users u JOIN lienket l ON l.user_id = u.id
       WHERE l.hocsinh_id = ? AND u.vai_tro IN ('phuhuynh','hocsinh') AND u.active = 1
         AND NOT EXISTS (SELECT 1 FROM lienket l2 JOIN hocsinh h2 ON h2.id = l2.hocsinh_id
-          WHERE l2.user_id = u.id AND h2.active = 1)`, [req.params.id]);
+          WHERE l2.user_id = u.id AND h2.active = 1)`, [id]);
     for (const t of tk) {
       db.run('UPDATE users SET active = 0 WHERE id = ?', [t.id]);
       db.run('DELETE FROM sessions WHERE user_id = ?', [t.id]);
     }
     return tk.length;
   });
-  res.json({ ok: true, khoa_tai_khoan: khoa });
+}
+router.delete('/hocsinh/:id', chiGV, (req, res) => {
+  res.json({ ok: true, khoa_tai_khoan: anHocSinh(Number(req.params.id)) });
 });
 
 // ---------- Tài khoản ----------

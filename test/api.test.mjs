@@ -333,3 +333,53 @@ test('lỗi dữ liệu trả 400 thay vì 500; đánh dấu đã đọc tất c
   assert.equal((await ph.post('/api/bangtin/da-doc-het')).status, 200);
   assert.equal((await ph.get('/api/bangtin/chua-doc')).data.chua_doc, 0);
 });
+
+test('thêm học sinh: xem trước, sửa tên gọi, hoàn tác, ẩn nhiều em', async () => {
+  const gv = await dangNhap('cochunhiem');
+  const xt = (await gv.post('/api/hocsinh/xem-truoc', { danh_sach: '1\tĐinh Minh Anh\n2\tLưu Minh Anh\n3\tĐinh Minh Anh' })).data.dong;
+  assert.equal(xt.length, 3);
+  assert.equal(xt[2].trung, true, 'trùng ngay trong danh sách dán');
+  assert.deepEqual(xt.slice(0, 2).map(d => d.ten_goi), ['Đinh Anh', 'Lưu Anh'], 'tên gọi trùng tự thêm họ');
+  const truoc = (await gv.get('/api/hocsinh')).data.length;
+  assert.equal((await gv.get('/api/hocsinh')).data.length, truoc, 'xem trước không ghi gì');
+  const r = (await gv.post('/api/hocsinh', { danh_sach: [{ ho_ten: 'Đinh Minh Anh', ten_goi: 'Minh Anh Đ.' }, { ho_ten: 'Lưu Minh Anh', ten_goi: 'Minh Anh L.' }] })).data;
+  assert.equal(r.them, 2);
+  const ds = (await gv.get('/api/hocsinh')).data;
+  assert.ok(ds.some(h => h.ten_goi === 'Minh Anh Đ.'));
+  // Một em đã có dữ liệu (được gắn tài khoản) → hoàn tác chỉ ẩn, em còn lại xóa hẳn
+  await gv.post('/api/taikhoan', { ho_ten: 'PH thử', vai_tro: 'phuhuynh', hoc_sinh: [r.ids[0]] });
+  const ht = (await gv.post('/api/hocsinh/hoan-tac', { ids: r.ids })).data;
+  assert.deepEqual(ht, { xoa: 1, an: 1 });
+  assert.equal((await gv.get('/api/hocsinh')).data.length, truoc);
+  // Ẩn nhiều em
+  const r2 = (await gv.post('/api/hocsinh', { danh_sach: 'Ẩn Một\nẨn Hai' })).data;
+  const an = (await gv.post('/api/hocsinh/an-nhieu', { ids: r2.ids })).data;
+  assert.equal(an.an, 2);
+  assert.equal((await gv.get('/api/hocsinh')).data.length, truoc);
+  assert.equal((await (await dangNhap('phuhuynh')).post('/api/hocsinh/an-nhieu', { ids: [1] })).status, 403);
+});
+
+test('đổi thứ tự môn bằng lên / xuống', async () => {
+  const gv = await dangNhap('cochunhiem');
+  const ds = (await gv.get('/api/monhoc')).data;
+  const sau = (await gv.post(`/api/monhoc/${ds[1].id}/doi-cho`, { huong: -1 })).data;
+  assert.equal(sau[0].id, ds[1].id);
+  assert.equal(sau[1].id, ds[0].id);
+  assert.deepEqual(sau.map(m => m.thu_tu), sau.map((_, i) => i + 1));
+  await gv.post(`/api/monhoc/${ds[1].id}/doi-cho`, { huong: 1 });
+  assert.deepEqual((await gv.get('/api/monhoc')).data.map(m => m.id), ds.map(m => m.id));
+});
+
+test('nhận xét cả lớp trên một trang; phụ huynh chỉ thấy của con mình', async () => {
+  const gv = await dangNhap('cochunhiem');
+  const ph = await dangNhap('phuhuynh');
+  const con = ph.me.hoc_sinh[0].id;
+  const ds = (await gv.get('/api/ketqua/nhanxet-lop?hk=2')).data;
+  const ban = ds.find(h => h.id !== con).id;
+  assert.equal((await gv.put('/api/ketqua/nhanxet-lop', { hk: 2, ds: [{ hocsinh_id: con, noi_dung: 'Con chăm ngoan' }, { hocsinh_id: ban, noi_dung: 'Bạn khác' }] })).data.luu, 2);
+  const lai = (await gv.get('/api/ketqua/nhanxet-lop?hk=2')).data;
+  assert.equal(lai.find(h => h.id === con).noi_dung, 'Con chăm ngoan');
+  assert.equal((await ph.get(`/api/ketqua/hocsinh/${con}`)).data.nhan_xet[2].noi_dung, 'Con chăm ngoan');
+  assert.equal((await ph.get('/api/ketqua/nhanxet-lop?hk=2')).status, 403);
+  assert.equal((await ph.get(`/api/ketqua/hocsinh/${ban}`)).status, 403);
+});

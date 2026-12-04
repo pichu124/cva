@@ -2,7 +2,7 @@
 App.views.ketqua = {
   async render(root, parts, q) {
     if (parts[0] === 'hs' && parts[1]) return this.cuaHocSinh(root, Number(parts[1]), q);
-    if (App.laGV()) return q.tab === 'tong_hop' ? this.tongHop(root, q) : this.nhapDiem(root, q);
+    if (App.laGV()) return q.tab === 'tong_hop' ? this.tongHop(root, q) : q.tab === 'nhan_xet' ? this.nhanXetLop(root, q) : this.nhapDiem(root, q);
     const con = App.conCuaToi();
     if (!con.length) { root.innerHTML = `<div class="card" style="margin-top:16px">${UI.empty('Tài khoản chưa gắn với học sinh nào', 'chart')}</div>`; return; }
     return this.cuaHocSinh(root, Number(q.hs) || con[0].id, q);
@@ -61,7 +61,8 @@ App.views.ketqua = {
   },
 
   tabsGV(tab) {
-    return `<div class="seg"><button data-gtab="" class="${tab !== 'tong_hop' ? 'on' : ''}">Nhập điểm</button><button data-gtab="tong_hop" class="${tab === 'tong_hop' ? 'on' : ''}">Tổng hợp lớp</button></div>`;
+    return `<div class="seg">${[['', 'Nhập điểm'], ['nhan_xet', 'Nhận xét'], ['tong_hop', 'Tổng hợp lớp']]
+      .map(([k, t]) => `<button data-gtab="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
   },
   ganTabsGV(root, q) {
     root.querySelectorAll('[data-gtab]').forEach(b => b.onclick = () => {
@@ -185,6 +186,52 @@ App.views.ketqua = {
         void r;
       } catch (err) { UI.loi(err); } finally { btn.disabled = false; }
     };
+  },
+
+  // Nhận xét học kỳ của cả lớp trên một trang: gõ lần lượt từng em, bấm Lưu một lần
+  async nhanXetLop(root, q) {
+    const hk = q.hk === '2' || q.hk === '1' ? q.hk : this.hk();
+    const ds = await API.get(`/api/ketqua/nhanxet-lop?hk=${hk}`);
+    const daCo = ds.filter(h => h.noi_dung).length;
+    root.innerHTML = `
+      <div class="page-head"><div><h1>Kết quả học tập</h1><div class="sub">Nhận xét học kỳ của cô chủ nhiệm — mỗi phụ huynh chỉ thấy nhận xét của con mình</div></div></div>
+      <div class="toolbar">${this.tabsGV('nhan_xet')}</div>
+      <div class="toolbar">
+        <select data-hk><option value="1" ${hk === '1' ? 'selected' : ''}>Học kỳ I</option><option value="2" ${hk === '2' ? 'selected' : ''}>Học kỳ II</option></select>
+        <span class="muted small" data-dem>${daCo}/${ds.length} em đã có nhận xét</span>
+        <span class="spacer"></span>
+        <button class="btn primary" data-luu>${UI.icon('check', 17)} Lưu nhận xét</button>
+      </div>
+      ${ds.length ? `<div class="card flush">${ds.map(h => `<div class="nx-dong">
+          <label for="nx-${h.id}"><b>${h.stt ? h.stt + '. ' : ''}${UI.esc(h.ho_ten)}</b> <a class="small" href="#/ketqua/hs/${h.id}?hk=${hk}">Xem điểm</a></label>
+          <textarea id="nx-${h.id}" data-hs="${h.id}" rows="2" placeholder="Nhận xét học kỳ ${hk === '2' ? 'II' : 'I'}…">${UI.esc(h.noi_dung)}</textarea>
+        </div>`).join('')}</div>
+        <div style="text-align:right;margin-top:10px"><button class="btn primary" data-luu>${UI.icon('check', 17)} Lưu nhận xét</button></div>`
+      : `<div class="card">${UI.empty('Chưa có học sinh', 'users')}</div>`}`;
+    const os = [...root.querySelectorAll('textarea[data-hs]')];
+    os.forEach(o => { o.dataset.goc = o.value; });
+    // Ô tự cao theo nội dung
+    const caoLen = (o) => { o.style.height = 'auto'; o.style.height = `${o.scrollHeight + 2}px`; };
+    os.forEach(o => { caoLen(o); o.addEventListener('input', () => caoLen(o)); });
+    const doi = () => os.filter(o => o.value.trim() !== o.dataset.goc.trim());
+    App.chanRoi = () => { const n = doi().length; return n ? `Còn ${n} nhận xét chưa lưu. Rời đi sẽ mất. Vẫn rời đi?` : ''; };
+    root.querySelector('[data-hk]').onchange = (e) => {
+      const hoi = App.chanRoi();
+      if (hoi && !window.confirm(hoi)) { e.target.value = hk; return; }
+      App.chanRoi = null;
+      location.hash = `#/ketqua?tab=nhan_xet&hk=${e.target.value}`;
+    };
+    root.querySelectorAll('[data-luu]').forEach(b => b.onclick = async () => {
+      const thay = doi();
+      if (!thay.length) return UI.toast('Không có thay đổi');
+      try {
+        await API.put('/api/ketqua/nhanxet-lop', { hk: Number(hk), ds: thay.map(o => ({ hocsinh_id: Number(o.dataset.hs), noi_dung: o.value })) });
+        thay.forEach(o => { o.dataset.goc = o.value; });
+        root.querySelector('[data-dem]').textContent = `${os.filter(o => o.value.trim()).length}/${os.length} em đã có nhận xét`;
+        UI.toast(`Đã lưu ${thay.length} nhận xét`);
+      } catch (e) { UI.loi(e); }
+    });
+    this.ganTabsGV(root, q);
   },
 
   async tongHop(root, q) {

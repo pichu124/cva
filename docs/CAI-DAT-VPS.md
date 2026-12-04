@@ -179,8 +179,8 @@ Chép xong thì xóa tệp đó trên VPS: `rm /tmp/lop-moi-nhat.db`.
 ## Bước 7. Bắt đầu dùng
 
 1. Mở `https://cva10a1.duckdns.org` trên điện thoại, đăng nhập bằng tài khoản ở Bước 3, đổi mật khẩu.
-2. *Quản lý lớp → Thông tin & cài đặt*: tên lớp, trường, năm học, giờ nhắc / giờ yên lặng.
-3. *Quản lý lớp → Học sinh*: dán danh sách lớp. *Môn học*: thêm môn.
+2. *Quản lý lớp → Cài đặt*: tên lớp, trường, năm học, giờ nhắc / giờ yên lặng.
+3. *Quản lý lớp → Học sinh*: dán danh sách lớp → **Xem trước** → sửa tên gọi → Thêm (nhầm thì bấm Hoàn tác). *Môn học*: thêm môn.
 4. *Quản lý lớp → Tài khoản*: **Tạo cho mọi phụ huynh chưa có** → in / chụp danh sách mật khẩu tạm
    gửi phụ huynh. Tạo tài khoản Ban cán sự cho bạn phụ trách và bạn kiểm duyệt.
 5. Thử thông báo: *Tài khoản → Bật thông báo → Gửi thử*. iPhone phải "Thêm vào MH chính" và mở
