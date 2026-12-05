@@ -17,10 +17,22 @@ window.Mau = (() => {
     }
   }
   // Câu báo sau khi lưu, giống nhau cho mọi loại bài
+  // Đang trong giờ yên lặng thì trả về giờ điện thoại mọi người sẽ được báo (vd '06:00'), không thì ''
+  function gioBaoSau() {
+    const cd = (App.lop && App.lop.cai_dat) || {};
+    const phut = (x) => { const m = /^(\d{2}):(\d{2})$/.exec(x || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+    const tu = phut(cd.push_yen_tu), den = phut(cd.push_yen_den);
+    if (tu === null || den === null || tu === den) return '';
+    const d = new Date(Date.now() + 7 * 3600e3), bay = d.getUTCHours() * 60 + d.getUTCMinutes();
+    const trong = tu < den ? (bay >= tu && bay < den) : (bay >= tu || bay < den);
+    return trong ? cd.push_yen_den : '';
+  }
   function baoDaLuu(it) {
+    const sau = gioBaoSau();
+    const ghiChu = sau ? ` Đang trong giờ yên lặng nên điện thoại phụ huynh sẽ báo lúc ${sau}.` : '';
     if (phaiDuyet()) UI.toast('Đã gửi — chờ kiểm duyệt. Bài hiện với phụ huynh sau khi được duyệt.');
-    else if (it && it.trang_thai === 'cho_duyet') UI.toast('Đã lưu và đăng');
-    else UI.toast(it ? 'Đã lưu' : 'Đã đăng');
+    else if (it && it.trang_thai === 'cho_duyet') UI.toast('Đã lưu và đăng.' + ghiChu, false, sau ? 6000 : 0);
+    else UI.toast(it ? 'Đã lưu' : 'Đã đăng.' + ghiChu, false, sau && !it ? 6000 : 0);
     App.capNhatHuyHieu();
   }
   const conIds = () => App.conCuaToi().map(h => h.id);

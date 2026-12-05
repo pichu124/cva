@@ -74,14 +74,14 @@ window.UI = (() => {
 
   // ---- Thông báo nhanh ----
   let toastTimer;
-  function toast(msg, err = false) {
+  function toast(msg, err = false, ms = 0) {
     document.querySelectorAll('.toast').forEach(t => t.remove());
     const t = document.createElement('div');
     t.className = 'toast' + (err ? ' err' : '');
     t.textContent = msg;
     document.body.appendChild(t);
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.remove(), err ? 4200 : 2600);
+    toastTimer = setTimeout(() => t.remove(), ms || (err ? 4200 : 2600));
   }
   const loi = (e) => toast(e && e.message ? e.message : 'Có lỗi xảy ra', true);
 
