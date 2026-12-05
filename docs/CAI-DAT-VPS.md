@@ -188,6 +188,18 @@ Chép xong thì xóa tệp đó trên VPS: `rm /tmp/lop-moi-nhat.db`.
 
 ---
 
+## Xóa dữ liệu chạy thử trước khi dùng thật
+
+Giữ lại tài khoản giáo viên chủ nhiệm và phần Cài đặt, xóa hết học sinh, các tài khoản khác và mọi bài đã đăng:
+
+```bash
+cd /opt/cva
+sudo -u cva env DATA_DIR=/var/lib/cva BACKUP_DIR=/var/lib/cva/backups node scripts/backup.js
+sudo -u cva env DATA_DIR=/var/lib/cva node scripts/xoa-du-lieu-thu.js          # xem trước
+sudo -u cva env DATA_DIR=/var/lib/cva node scripts/xoa-du-lieu-thu.js --xoa    # xóa thật (thêm --giu-mon-hoc để giữ môn học)
+sudo systemctl restart cva
+```
+
 ## Cập nhật khi có bản mới
 
 ```bash
