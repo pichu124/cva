@@ -147,7 +147,11 @@ test('gửi thử chỉ tới máy của chính mình', async () => {
 
 test('nhắc tối: bài nộp ngày mai và bài kiểm tra; bỏ bài con đã làm xong; mỗi ngày một lần', async () => {
   const { homNay, congNgay } = require('../lib/ngay');
-  const moc = Date.parse(`${homNay()}T12:45:00Z`);   // 19:45 giờ Việt Nam
+  // 19:45 giờ Việt Nam của một ngày đã qua giờ đó — chạy test lúc nửa đêm thì lấy hôm qua,
+  // nếu không tin xếp hàng lúc 19:45 hôm nay còn ở tương lai, chưa được gửi.
+  let ngay = homNay();
+  if (Date.parse(`${ngay}T12:45:00Z`) > Date.now()) ngay = congNgay(ngay, -1);
+  const moc = Date.parse(`${ngay}T12:45:00Z`);
   const mai = congNgay(homNay(moc), 1);
   db.run("DELETE FROM push_dabao WHERE khoa LIKE 'nhac:%'");
   db.run("UPDATE baitap SET han_nop = '' WHERE han_nop = ?", [mai]);
@@ -159,7 +163,7 @@ test('nhắc tối: bài nộp ngày mai và bài kiểm tra; bỏ bài con đã
   await doi();
   hop.clear();
 
-  assert.equal(day.nhacToi(Date.parse(`${homNay()}T10:00:00Z`)), 0, '17:00 chưa tới giờ nhắc');
+  assert.equal(day.nhacToi(Date.parse(`${ngay}T10:00:00Z`)), 0, '17:00 chưa tới giờ nhắc');
   assert.ok(day.nhacToi(moc) > 0);
   assert.equal(day.nhacToi(moc), 0, 'không nhắc lần hai');
   await doi();

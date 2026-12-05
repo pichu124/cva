@@ -204,7 +204,9 @@ window.UI = (() => {
         const k = boDau(search.value.trim().toLowerCase());
         box.innerHTML = (f.students || []).filter(h => !k || boDau(`${h.ten_goi} ${h.ho_ten}`.toLowerCase()).includes(k))
           .map(h => `<button type="button" class="${sel.has(h.id) ? 'on' : ''}" data-id="${h.id}" title="${esc(h.ho_ten)}">${esc(h.ten_goi)}</button>`).join('')
-          || '<span class="muted small">Không có tên phù hợp</span>';
+          || ((f.students || []).length
+            ? '<span class="muted small">Không có tên phù hợp</span>'
+            : '<span class="muted small">Danh sách lớp chưa có học sinh nào. Thêm các em ở Quản lý lớp → thẻ <b>Học sinh</b> trước, rồi quay lại gắn.</span>');
         cnt.textContent = sel.size ? `Đã chọn ${sel.size}: ${(f.students || []).filter(h => sel.has(h.id)).map(h => h.ten_goi).join(', ')}` : 'Chạm vào tên để chọn';
       };
       box.addEventListener('click', (e) => {

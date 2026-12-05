@@ -198,7 +198,7 @@ App.views.quanly = {
       ${ds.length > 8 ? `<input type="search" data-tim placeholder="Tìm theo tên học sinh, họ tên, tên đăng nhập…" style="width:100%;padding:10px 13px;border-radius:12px;border:1px solid var(--line-strong);background:var(--surface);margin-top:12px">` : ''}
       ${nhom.map(v => { const list = ds.filter(u => u.vai_tro === v); return list.length ? `<div class="section"><div class="section-head"><h2>${TEN[v]}</h2><span class="count">${list.length}</span>${v === 'phuhuynh' || v === 'hocsinh' ? `<span class="muted small" style="margin-left:auto;display:inline-flex;align-items:center;gap:4px;white-space:nowrap" title="Số tài khoản đã bật thông báo trên ít nhất một máy">${UI.icon('bell', 13)} ${list.filter(u => u.so_may).length}/${list.length} bật thông báo</span>` : ''}</div>
         <div class="card flush">${list.map(u => `<div class="list-item" data-dong="${UI.esc(UI.boDau(`${u.ho_ten} ${u.username} ${u.hoc_sinh.map(h => h.ten_goi).join(' ')}`.toLowerCase()))}"><div class="avatar">${UI.esc(UI.viTat(u.ho_ten))}</div>
-          <div class="grow"><div class="t">${UI.esc(u.ho_ten)} ${u.active ? '' : '<span class="pill bad">đã khóa</span>'} ${u.kiem_duyet ? '<span class="pill pri">kiểm duyệt</span>' : ''} ${u.so_may ? `<span class="pill good" title="Đã bật thông báo trên ${u.so_may} máy">${UI.icon('bell', 12)} ${u.so_may}</span>` : ''}</div>
+          <div class="grow"><div class="t">${UI.esc(u.ho_ten)} ${u.active ? '' : '<span class="pill bad">đã khóa</span>'} ${u.kiem_duyet ? '<span class="pill pri">kiểm duyệt</span>' : ''} ${(u.vai_tro === 'phuhuynh' || u.vai_tro === 'hocsinh') && !u.hoc_sinh.length ? '<span class="pill warn" title="Bấm bánh răng để chọn em trong danh sách lớp">chưa gắn học sinh</span>' : ''} ${u.so_may ? `<span class="pill good" title="Đã bật thông báo trên ${u.so_may} máy">${UI.icon('bell', 12)} ${u.so_may}</span>` : ''}</div>
             <div class="s">${UI.esc(u.username)}${u.hoc_sinh.length ? ' · ' + UI.esc(u.hoc_sinh.map(h => h.ten_goi).join(', ')) : ''}${u.phai_doi_mk ? ' · chưa đăng nhập lần đầu' : ''}</div></div>
           ${u.id !== App.me.id ? `<button class="btn sm ghost" data-tk="${u.id}">${UI.icon('settings', 15)}</button>` : '<span class="pill">Bạn</span>'}</div>`).join('')}</div></div>` : ''; }).join('')}`;
 
@@ -271,7 +271,21 @@ App.views.quanly = {
       ],
       submitText: 'Tạo',
       onSubmit: async (v) => {
+        // Tài khoản ≠ học sinh trong danh sách lớp: phụ huynh / học sinh phải gắn với một em thì mới xem được phê bình, điểm
+        if ((v.vai_tro === 'phuhuynh' || v.vai_tro === 'hocsinh') && !v.hoc_sinh.length) {
+          if (v.vai_tro === 'hocsinh') {
+            if (!await UI.confirm(`“${v.ho_ten}” chưa được chọn trong danh sách lớp. Thêm em vào danh sách lớp và gắn với tài khoản này luôn?`, { ok: 'Thêm vào lớp' }))
+              throw new Error('Chưa tạo — chọn tên em ở ô “Gắn với học sinh”');
+            v.them_vao_lop = true;
+          } else {
+            const trong = !(App.lop.hoc_sinh || []).length;
+            throw new Error(trong
+              ? 'Danh sách lớp chưa có học sinh nào. Thêm các em ở thẻ Học sinh trước, rồi tạo tài khoản phụ huynh và chọn con ở ô “Gắn với học sinh”.'
+              : 'Chọn con của phụ huynh này ở ô “Gắn với học sinh”.');
+          }
+        }
         const r = await API.post('/api/taikhoan', v);
+        if (r.them_vao_lop) await App.taiLaiLop();
         hienMatKhau('Đã tạo tài khoản', [{ ten: v.ho_ten, username: r.username, mk: r.mat_khau_tam }]);
         this.taikhoan(el);
       },

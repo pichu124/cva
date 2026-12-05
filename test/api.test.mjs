@@ -392,3 +392,26 @@ test('phiên đăng nhập không hết hạn dù lâu không mở app (mặc đ
   const r = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'phuhuynh2', mat_khau: 'Demo1234' }) });
   assert.match(r.headers.get('set-cookie'), /Max-Age=34560000/);
 });
+
+test('tạo tài khoản học sinh chưa có trong lớp: thêm em vào danh sách lớp và gắn luôn', async () => {
+  const gv = await dangNhap('cochunhiem');
+  const truoc = (await gv.get('/api/hocsinh')).data.length;
+  // Không đồng ý thêm vào lớp → tài khoản không gắn em nào, danh sách lớp giữ nguyên
+  const k = (await gv.post('/api/taikhoan', { ho_ten: 'Tài khoản lẻ', vai_tro: 'hocsinh', hoc_sinh: [] })).data;
+  assert.equal(k.them_vao_lop, false);
+  assert.equal((await gv.get('/api/hocsinh')).data.length, truoc);
+  const r = (await gv.post('/api/taikhoan', { ho_ten: 'Hồ Mới Vào', vai_tro: 'hocsinh', hoc_sinh: [], them_vao_lop: true })).data;
+  assert.equal(r.them_vao_lop, true);
+  const ds = (await gv.get('/api/hocsinh')).data;
+  assert.equal(ds.length, truoc + 1);
+  const em = ds.find(h => h.ho_ten === 'Hồ Mới Vào');
+  const tk = (await gv.get('/api/taikhoan')).data.find(u => u.id === r.id);
+  assert.deepEqual(tk.hoc_sinh.map(h => h.id), [em.id]);
+  // Tên đã có trong lớp → gắn với em đó, không thêm trùng
+  const r2 = (await gv.post('/api/taikhoan', { ho_ten: 'hồ mới vào', vai_tro: 'hocsinh', hoc_sinh: [], them_vao_lop: true })).data;
+  assert.equal((await gv.get('/api/hocsinh')).data.length, truoc + 1);
+  assert.deepEqual((await gv.get('/api/taikhoan')).data.find(u => u.id === r2.id).hoc_sinh.map(h => h.id), [em.id]);
+  // Phụ huynh không bao giờ tự thêm học sinh
+  await gv.post('/api/taikhoan', { ho_ten: 'Phụ huynh lẻ', vai_tro: 'phuhuynh', hoc_sinh: [], them_vao_lop: true });
+  assert.equal((await gv.get('/api/hocsinh')).data.length, truoc + 1);
+});

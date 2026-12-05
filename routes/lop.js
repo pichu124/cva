@@ -288,10 +288,27 @@ router.post('/taikhoan', chiGV, wrap(async (req, res) => {
   if (!username) username = tenDangNhapMoi(khongDau(v.ho_ten).slice(0, 20) || 'tk');
   if (db.get('SELECT 1 FROM users WHERE username = ?', [username])) throw new HttpError(400, 'Tên đăng nhập đã có người dùng');
   const mk = matKhauTam();
-  const r = db.run('INSERT INTO users (username, password_hash, ho_ten, vai_tro, kiem_duyet, phai_doi_mk) VALUES (?, ?, ?, ?, ?, 1)',
-    [username, await password.hashAsync(mk), v.ho_ten, v.vai_tro, v.vai_tro === 'bcs' ? v.kiem_duyet : 0]);
-  datLienKet(r.lastInsertRowid, idsHocSinh(req.body.hoc_sinh));
-  res.json({ id: r.lastInsertRowid, username, mat_khau_tam: mk });
+  const hash = await password.hashAsync(mk);
+  // Tài khoản học sinh chưa chọn em nào trong lớp: thêm luôn em vào danh sách lớp (nếu cô đồng ý)
+  // — tài khoản và học sinh trong danh sách lớp là hai thứ khác nhau, dễ nhầm.
+  let ids = idsHocSinh(req.body.hoc_sinh);
+  const themVaoLop = v.vai_tro === 'hocsinh' && !ids.length && req.body.them_vao_lop === true;
+  const id = db.tx(() => {
+    if (themVaoLop) {
+      const cung = db.get('SELECT id FROM hocsinh WHERE active = 1 AND ho_ten = ? COLLATE NOCASE', [v.ho_ten]);
+      if (cung) ids = [cung.id];
+      else {
+        const [d] = docDanhSach([{ ho_ten: v.ho_ten }]);
+        const stt = db.get('SELECT COALESCE(MAX(stt),0) AS n FROM hocsinh WHERE active = 1').n + 1;
+        ids = [Number(db.run('INSERT INTO hocsinh (stt, ho_ten, ten_goi) VALUES (?, ?, ?)', [stt, d.ho_ten, d.ten_goi]).lastInsertRowid)];
+      }
+    }
+    const r = db.run('INSERT INTO users (username, password_hash, ho_ten, vai_tro, kiem_duyet, phai_doi_mk) VALUES (?, ?, ?, ?, ?, 1)',
+      [username, hash, v.ho_ten, v.vai_tro, v.vai_tro === 'bcs' ? v.kiem_duyet : 0]);
+    datLienKet(r.lastInsertRowid, ids);
+    return r.lastInsertRowid;
+  });
+  res.json({ id, username, mat_khau_tam: mk, them_vao_lop: themVaoLop });
 }));
 
 // Tài khoản phụ huynh thứ hai cho mỗi gia đình (bố và mẹ mỗi người một tài khoản).
