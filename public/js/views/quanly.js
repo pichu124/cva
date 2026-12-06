@@ -33,7 +33,7 @@ App.views.quanly = {
     const qr = UI.buildForm([
       { name: 'tuyen_duong_cong_khai', type: 'checkbox', label: 'Lời tuyên dương hiện cho cả lớp (phụ huynh, học sinh đều thấy)', value: cd.tuyen_duong_cong_khai === '1' },
       { name: 'phe_binh_cong_khai', type: 'checkbox', label: 'Phê bình hiện cho cả lớp (tắt = mỗi phụ huynh chỉ thấy phê bình của con mình)', value: cd.phe_binh_cong_khai === '1' },
-      { name: 'can_duyet', type: 'checkbox', label: 'Bài của ban cán sự phải được duyệt mới hiện với phụ huynh', value: cd.can_duyet === '1' },
+      { name: 'can_duyet', type: 'checkbox', label: 'Bài của ban cán sự phải được duyệt mới hiện với phụ huynh (trừ ban cán sự được cô cấp quyền kiểm duyệt: bài của họ đăng thẳng)', value: cd.can_duyet === '1' },
     ]);
     const tb = UI.buildForm([
       { name: 'push_nhac_toi', type: 'checkbox', label: 'Buổi tối nhắc phụ huynh, học sinh những bài phải nộp và bài kiểm tra của ngày hôm sau', value: cd.push_nhac_toi === '1' },
@@ -267,7 +267,7 @@ App.views.quanly = {
         { name: 'vai_tro', label: 'Vai trò', type: 'select', value: 'phuhuynh', options: [
           { value: 'phuhuynh', label: 'Phụ huynh' }, { value: 'hocsinh', label: 'Học sinh' },
           { value: 'bcs', label: 'Ban cán sự (được đăng tin)' }, { value: 'gvcn', label: 'Giáo viên (toàn quyền)' }] },
-        { name: 'kiem_duyet', label: 'Ban cán sự này được kiểm duyệt bài của người khác', type: 'checkbox' },
+        { name: 'kiem_duyet', label: 'Được kiểm duyệt bài của người khác (bài của chính người này cũng đăng thẳng, không chờ cô duyệt)', type: 'checkbox' },
         { name: 'username', label: 'Tên đăng nhập', placeholder: 'Để trống để tự tạo', hint: 'Chữ không dấu, số, dấu . _ -' },
         { name: 'hoc_sinh', label: 'Gắn với học sinh', type: 'students', students: App.lop.hoc_sinh || [] },
       ],
@@ -306,7 +306,7 @@ App.views.quanly = {
       if (doiDuocVt) {
         fields.push({ name: 'vai_tro', label: 'Vai trò', type: 'select', value: u.vai_tro, options: [
           { value: 'phuhuynh', label: 'Phụ huynh' }, { value: 'hocsinh', label: 'Học sinh' }, { value: 'bcs', label: 'Ban cán sự (được đăng tin)' }] });
-        fields.push({ name: 'kiem_duyet', label: 'Có quyền kiểm duyệt bài của người khác', type: 'checkbox', value: u.kiem_duyet });
+        fields.push({ name: 'kiem_duyet', label: 'Được kiểm duyệt bài của người khác (bài của chính người này cũng đăng thẳng, không chờ cô duyệt)', type: 'checkbox', value: u.kiem_duyet });
       }
       fields.push({ name: 'active', label: 'Tài khoản đang hoạt động (bỏ chọn để khóa)', type: 'checkbox', value: u.active });
       // Em đang gắn đứng đầu danh sách, đỡ phải cuộn tìm
