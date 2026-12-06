@@ -300,7 +300,12 @@ App.views.quanly = {
     el.querySelectorAll('[data-tk]').forEach(b => b.onclick = () => {
       const u = ds.find(x => x.id === Number(b.dataset.tk));
       const fields = [{ name: 'ho_ten', label: 'Họ tên', required: true, value: u.ho_ten }];
-      if (u.vai_tro === 'bcs') fields.push({ name: 'kiem_duyet', label: 'Có quyền kiểm duyệt bài', type: 'checkbox', value: u.kiem_duyet });
+      const doiDuocVt = u.vai_tro !== 'gvcn';
+      if (doiDuocVt) {
+        fields.push({ name: 'vai_tro', label: 'Vai trò', type: 'select', value: u.vai_tro, options: [
+          { value: 'phuhuynh', label: 'Phụ huynh' }, { value: 'hocsinh', label: 'Học sinh' }, { value: 'bcs', label: 'Ban cán sự (được đăng tin)' }] });
+        fields.push({ name: 'kiem_duyet', label: 'Có quyền kiểm duyệt bài của người khác', type: 'checkbox', value: u.kiem_duyet });
+      }
       fields.push({ name: 'active', label: 'Tài khoản đang hoạt động (bỏ chọn để khóa)', type: 'checkbox', value: u.active });
       // Em đang gắn đứng đầu danh sách, đỡ phải cuộn tìm
       const dang = new Set(u.hoc_sinh.map(h => h.id));
@@ -311,6 +316,9 @@ App.views.quanly = {
         fields,
         extraFoot: '<button class="btn" type="button" data-reset style="margin-right:auto">Cấp lại mật khẩu</button>',
         onSubmit: async (v) => {
+          if (doiDuocVt && v.vai_tro === 'bcs' && u.vai_tro !== 'bcs'
+            && !await UI.confirm(`Ban cán sự được đăng bài và xem được phê bình của cả lớp (kể cả ghi chú nội bộ). Đổi ${u.ho_ten} thành ban cán sự?`, { ok: 'Đổi' }))
+            throw new Error('Chưa lưu — vai trò giữ nguyên');
           const moi = new Set(v.hoc_sinh);
           const doi = moi.size !== dang.size || [...moi].some(id => !dang.has(id));
           if (doi && (u.vai_tro === 'phuhuynh' || u.vai_tro === 'hocsinh')) {
@@ -320,6 +328,12 @@ App.views.quanly = {
           await API.put(`/api/taikhoan/${u.id}`, v); UI.toast('Đã lưu'); this.taikhoan(el);
         },
       });
+      if (doiDuocVt) {
+        const vt = m.body.querySelector('[name=vai_tro]');
+        const kd = m.body.querySelector('[name=kiem_duyet]').closest('label');
+        const doiVt = () => { kd.style.display = vt.value === 'bcs' ? '' : 'none'; };
+        vt.addEventListener('change', doiVt); doiVt();
+      }
       m.foot.querySelector('[data-reset]').onclick = async () => {
         if (!await UI.confirm(`Cấp mật khẩu tạm mới cho ${u.ho_ten}? Mật khẩu cũ sẽ không dùng được nữa${u.active ? '' : '; tài khoản đang khóa sẽ được mở lại'}.`, { ok: 'Cấp lại' })) return;
         try {

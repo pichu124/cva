@@ -415,3 +415,20 @@ test('tạo tài khoản học sinh chưa có trong lớp: thêm em vào danh s�
   await gv.post('/api/taikhoan', { ho_ten: 'Phụ huynh lẻ', vai_tro: 'phuhuynh', hoc_sinh: [], them_vao_lop: true });
   assert.equal((await gv.get('/api/hocsinh')).data.length, truoc + 1);
 });
+
+test('đổi vai trò tài khoản giữa học sinh và ban cán sự', async () => {
+  const gv = await dangNhap('cochunhiem');
+  const hs = (await gv.get('/api/hocsinh')).data[0];
+  const tk = (await gv.post('/api/taikhoan', { ho_ten: 'Em đổi vai', vai_tro: 'hocsinh', hoc_sinh: [hs.id] })).data;
+  const tim = async () => (await gv.get('/api/taikhoan')).data.find(u => u.id === tk.id);
+  assert.equal((await gv.put(`/api/taikhoan/${tk.id}`, { vai_tro: 'bcs', kiem_duyet: true })).status, 200);
+  let u = await tim();
+  assert.equal(u.vai_tro, 'bcs'); assert.equal(u.kiem_duyet, 1);
+  assert.deepEqual(u.hoc_sinh.map(h => h.id), [hs.id], 'giữ liên kết với em');
+  assert.equal((await gv.put(`/api/taikhoan/${tk.id}`, { vai_tro: 'hocsinh', kiem_duyet: true })).status, 200);
+  u = await tim();
+  assert.equal(u.vai_tro, 'hocsinh'); assert.equal(u.kiem_duyet, 0, 'hết là ban cán sự thì bỏ quyền kiểm duyệt');
+  assert.equal((await gv.put(`/api/taikhoan/${tk.id}`, { vai_tro: 'gvcn' })).status, 400, 'không nâng thành giáo viên');
+  const gvId = (await gv.get('/api/taikhoan')).data.find(x => x.vai_tro === 'gvcn').id;
+  assert.equal((await gv.put(`/api/taikhoan/${gvId}`, { vai_tro: 'bcs' })).status, 400, 'không hạ tài khoản giáo viên');
+});

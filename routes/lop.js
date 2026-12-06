@@ -370,13 +370,17 @@ router.put('/taikhoan/:id', chiGV, (req, res) => {
   if (!u) throw new HttpError(404, 'Không tìm thấy tài khoản');
   const v = lamSach(req.body, {
     ho_ten: { type: 'text', max: 100 },
+    vai_tro: { type: 'enum', values: ['phuhuynh', 'hocsinh', 'bcs'], label: 'vai trò' },
     kiem_duyet: { type: 'bool' },
     active: { type: 'bool' },
   }, { partial: true });
   if (u.id === req.user.id && v.active === 0) throw new HttpError(400, 'Không thể tự khóa tài khoản của mình');
+  // Đổi qua lại giữa phụ huynh / học sinh / ban cán sự; tài khoản giáo viên giữ nguyên vai trò
+  if (v.vai_tro && v.vai_tro !== u.vai_tro && u.vai_tro === 'gvcn') throw new HttpError(400, 'Không đổi vai trò của tài khoản giáo viên');
   const m = { ...u, ...v };
   if (!m.ho_ten) throw new HttpError(400, 'Họ tên không được để trống');
-  db.run('UPDATE users SET ho_ten = ?, kiem_duyet = ?, active = ? WHERE id = ?', [m.ho_ten, m.vai_tro === 'bcs' ? m.kiem_duyet : 0, m.active, u.id]);
+  db.run('UPDATE users SET ho_ten = ?, vai_tro = ?, kiem_duyet = ?, active = ? WHERE id = ?',
+    [m.ho_ten, m.vai_tro, m.vai_tro === 'bcs' ? m.kiem_duyet : 0, m.active, u.id]);
   if (Array.isArray(req.body.hoc_sinh)) datLienKet(u.id, idsHocSinh(req.body.hoc_sinh));
   if (!m.active) auth.destroyUserSessions(u.id);
   res.json({ ok: true });
