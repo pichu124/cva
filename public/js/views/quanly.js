@@ -23,8 +23,10 @@ App.views.quanly = {
       { name: 'truong', label: 'Trường', value: cd.truong, row: true },
       { name: 'nam_hoc', label: 'Năm học', value: cd.nam_hoc, row: true },
       { name: 'gvcn', label: 'Giáo viên chủ nhiệm', value: cd.gvcn },
-      { name: 'phu_trach', label: 'Phụ trách cổng thông tin', value: cd.phu_trach, row: true },
-      { name: 'kiem_duyet', label: 'Kiểm duyệt', value: cd.kiem_duyet, row: true },
+      { name: 'phu_trach', label: 'Người phụ trách cổng thông tin', value: cd.phu_trach, row: true, placeholder: 'Để trống nếu không có',
+        hint: 'Chỉ để hiện tên ở trang Giới thiệu lớp.' },
+      { name: 'kiem_duyet', label: 'Người kiểm duyệt bài', value: cd.kiem_duyet, row: true, placeholder: 'Để trống nếu không có',
+        hint: 'Chỉ để hiện tên ở trang Giới thiệu lớp. Quyền duyệt bài cấp ở thẻ Tài khoản.' },
       { name: 'hoc_ky_hien_tai', label: 'Học kỳ hiện tại', type: 'select', value: cd.hoc_ky_hien_tai, options: [{ value: '1', label: 'Học kỳ I' }, { value: '2', label: 'Học kỳ II' }] },
       { name: 'loi_ngo', label: 'Lời ngỏ (hiện ở trang Giới thiệu lớp)', type: 'textarea', rows: 6, value: cd.loi_ngo },
     ]);
